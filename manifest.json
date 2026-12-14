@@ -1,20 +1,31 @@
 {
-  "name": "Budget App",
+  "id": "./",
+  "name": "Budget",
   "short_name": "Budget",
-  "start_url": "index.html",
+  "description": "Repeating monthly budget.",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#b2d8d8",
-  "theme_color": "#789690",
+  "background_color": "#f6faf8",
+  "theme_color": "#f6faf8",
   "icons": [
     {
-      "src": "icons/icon-192x192.png",
+      "src": "./icons/icon-192x192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "icons/icon-512x512.png",
+      "src": "./icons/icon-512x512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }

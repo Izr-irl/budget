@@ -1,0 +1,368 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import vm from 'node:vm';
+import * as budget from '../budget.js';
+import * as names from '../names.js';
+import * as colors from '../colors.js';
+import * as glass from '../glass.js';
+import { Element, createDocument } from './dom-fixture.js';
+
+const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+const script = (await readFile(new URL('../app.js', import.meta.url), 'utf8')).replace(/^import[^\n]*\n/gm, '');
+const original = () => ({version:2,payDay:25,entries:{25:[{id:'salary',name:'Salary',cents:300000}],1:[{id:'bill',name:'Mortgage',cents:-100025}]}});
+function app(initial = original(), raw = false, initialLegacy = null, runtime = {}) {
+  const values = new Map(initial === null ? [] : [[budget.DATA_KEY, raw ? initial : JSON.stringify(initial)]]);
+  if (initialLegacy !== null) values.set(budget.LEGACY_KEY, JSON.stringify(initialLegacy));
+  if (runtime.savedAppearance) values.set('budgetAppearance', runtime.savedAppearance);
+  const storage = { getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
+  const document = createDocument(html);
+  const window = new Element('window');
+  const context = { ...budget, ...names, ...colors, ...glass, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
+  vm.runInNewContext(script, context);
+  return {document, storage, window, $:id=>document.getElementById(id), saved:()=>JSON.parse(storage.getItem(budget.DATA_KEY))};
+}
+const submit = node => node.fire('submit');
+
+test('existing plan opens directly, with all days and decimal amounts', () => {
+  const a = app();
+  assert.equal(a.$('setup-dialog').open, false);
+  assert.equal(a.$('day-list').children.length, 31);
+  assert.match(a.$('final-balance').textContent, /1,999\.75/);
+  assert.match(a.$('day-1').textContent, /1,000\.25/);
+});
+test('first use creates a persistent plan from setup', async () => {
+  const a = app(null);
+  assert.equal(a.$('setup-dialog').open, true);
+  a.$('setup-name').value = 'My income';
+  a.$('setup-amount').value = '1234.56';
+  a.$('setup-payday').value = 27;
+  await submit(a.$('setup-form'));
+  assert.equal(a.$('setup-dialog').open, false);
+  assert.equal(a.saved().entries[27][0].cents, 123456);
+});
+test('editing pre-fills the correct sign and cents and saves separate items', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const card = a.$('entry-fields').children[0];
+  assert.equal(card.querySelector('.entry-amount').value, '1000.25');
+  assert.equal(card.querySelector('input:checked').value, 'outgoing');
+  card.querySelector('.entry-amount').value = '999.99';
+  await a.$('another-item').click();
+  const second = a.$('entry-fields').children[1];
+  second.querySelector('.entry-name').value = 'Second bill';
+  second.querySelector('.entry-amount').value = '25,50';
+  await submit(a.$('editor-form'));
+  assert.equal(a.$('editor-dialog').open, false);
+  assert.equal(a.saved().entries[1].length, 2);
+  assert.equal(a.saved().entries[1][0].cents, -99999);
+  assert.equal(a.saved().entries[1][1].cents, -2550);
+});
+test('Add item appends to an occupied day without changing its prior entries', async () => {
+  const a = app();
+  await a.$('add-button').click();
+  a.$('entry-day').value = 1;
+  const card = a.$('entry-fields').children[0];
+  card.querySelector('.entry-name').value = 'Insurance';
+  card.querySelector('.entry-amount').value = '50.10';
+  await submit(a.$('editor-form'));
+  assert.equal(a.saved().entries[1].length, 2);
+  assert.equal(a.saved().entries[1][0].name, 'Mortgage');
+});
+test('name suggestions update while typing and selecting one does not save the form', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const input = a.$('entry-fields').querySelector('.entry-name');
+  const popup = input.parentElement.querySelector('.name-suggestions');
+  input.value = 'netlfix';
+  await input.fire('input');
+  assert.equal(input.attributes.role, 'combobox');
+  assert.equal(input.attributes['aria-expanded'], 'true');
+  assert.equal(popup.hidden, false);
+  assert.equal(popup.children[0].textContent, 'Netflix');
+  await popup.children[0].click();
+  assert.equal(input.value, 'Netflix');
+  assert.equal(popup.hidden, true);
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.deepEqual(a.saved(), original());
+});
+test('keyboard selection supports arrows, Enter, and Escape without submitting or closing the sheet', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const input = a.$('entry-fields').querySelector('.entry-name');
+  const popup = input.parentElement.querySelector('.name-suggestions');
+  input.value = 'pay';
+  await input.fire('input');
+  await input.fire('keydown', {key:'ArrowDown'});
+  assert.equal(input.attributes['aria-activedescendant'], popup.children[0].id);
+  let prevented = false;
+  await input.fire('keydown', {key:'Enter', preventDefault:()=>{prevented=true;}});
+  assert.equal(prevented, true);
+  assert.equal(input.value, 'Pay');
+  assert.equal(popup.hidden, true);
+  input.value = 'net';
+  await input.fire('input');
+  await input.fire('keydown', {key:'Escape'});
+  assert.equal(popup.hidden, true);
+  assert.equal(input.value, 'net');
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.deepEqual(a.saved(), original());
+});
+test('unmatched custom names remain editable and save normally', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const input = a.$('entry-fields').querySelector('.entry-name');
+  input.value = 'Window cleaning';
+  await input.fire('input');
+  assert.equal(input.parentElement.querySelector('.name-suggestions').hidden, true);
+  await submit(a.$('editor-form'));
+  assert.equal(a.saved().entries[1][0].name, 'Window cleaning');
+  await a.$('add-button').click();
+  const next = a.$('entry-fields').querySelector('.entry-name');
+  next.value = 'clean';
+  await next.fire('input');
+  assert.equal(next.parentElement.querySelector('.name-suggestions').children[0].textContent, 'Window cleaning');
+});
+test('setup suggests income names and each additional item gets its own autocomplete', async () => {
+  const a = app(null);
+  a.$('setup-name').value = 'pa';
+  await a.$('setup-name').fire('input');
+  assert.equal(a.$('setup-name').parentElement.querySelector('.name-suggestions').children[0].textContent, 'Pay');
+  a.$('setup-name').value = 'medical';
+  await a.$('setup-name').fire('input');
+  assert.equal(a.$('setup-name').parentElement.querySelector('.name-suggestions').hidden, true);
+  const b = app();
+  await b.$('day-1').querySelector('button').click();
+  await b.$('another-item').click();
+  const input = b.$('entry-fields').children[1].querySelector('.entry-name');
+  input.value = 'medical';
+  await input.fire('input');
+  await input.parentElement.querySelector('.name-suggestions').children[0].click();
+  assert.equal(input.value, 'Medical');
+  assert.equal(b.$('entry-fields').children[0].querySelector('.entry-name').value, 'Mortgage');
+});
+test('a failed save leaves the editor and draft intact', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  a.$('entry-fields').children[0].querySelector('.entry-amount').value = '100.00';
+  a.storage.setItem = () => { throw new Error('Storage full'); };
+  await submit(a.$('editor-form'));
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.match(a.$('editor-error').textContent, /Storage full/);
+  assert.equal(a.saved().entries[1][0].cents, -100025);
+});
+test('incomplete additional items prevent partial writes', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  await a.$('another-item').click();
+  a.$('entry-fields').children[1].querySelector('.entry-name').value = 'Missing amount';
+  await submit(a.$('editor-form'));
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.match(a.$('editor-error').textContent, /Enter an amount/);
+  assert.deepEqual(a.saved(), original());
+});
+test('closing a dirty editor asks before discarding and keeps the saved plan unchanged', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  a.$('entry-fields').children[0].querySelector('.entry-name').value = 'Unsaved name';
+  await a.$('editor-close').click();
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.equal(a.$('discard-prompt').hidden, false);
+  await a.$('discard-changes').click();
+  assert.equal(a.$('editor-dialog').open, false);
+  assert.deepEqual(a.saved(), original());
+});
+async function swipe(surface, distance, duration = 300, extra = {}) {
+  const pointer = { pointerId: 1, button: 0, isPrimary: true, clientX: 100, clientY: 100, timeStamp: 0, ...extra };
+  await surface.fire('pointerdown', pointer);
+  await surface.fire('pointermove', { ...pointer, clientY: 100 + distance, timeStamp: duration });
+  await surface.fire('pointerup', { ...pointer, clientY: 100 + distance, timeStamp: duration + 10 });
+}
+test('a downward drag dismisses a clean editor without changing its saved plan', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  await swipe(a.$('editor-dialog').querySelector('.sheet-handle'), 130);
+  assert.equal(a.$('editor-dialog').open, false);
+  assert.deepEqual(a.saved(), original());
+});
+test('a short drag snaps back; a deliberate quick flick dismisses', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const handle = a.$('editor-dialog').querySelector('.sheet-handle');
+  await swipe(handle, 45, 300);
+  assert.equal(a.$('editor-dialog').open, true);
+  await swipe(handle, 50, 50);
+  assert.equal(a.$('editor-dialog').open, false);
+});
+test('swiping a dirty editor keeps the draft and asks before discarding', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const input = a.$('entry-fields').children[0].querySelector('.entry-name');
+  input.value = 'Unsaved name';
+  await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.equal(a.$('discard-prompt').hidden, false);
+  assert.equal(input.value, 'Unsaved name');
+  assert.deepEqual(a.saved(), original());
+  await a.$('keep-editing').click();
+  assert.equal(a.$('discard-prompt').hidden, true);
+  assert.equal(a.$('editor-dialog').open, true);
+});
+test('upward drags and cancelled gestures leave the editor open', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const handle = a.$('editor-dialog').querySelector('.sheet-handle');
+  await swipe(handle, -130);
+  assert.equal(a.$('editor-dialog').open, true);
+  await handle.fire('pointerdown', {pointerId:1,button:0,clientX:100,clientY:100,timeStamp:0});
+  await handle.fire('pointermove', {pointerId:1,clientX:100,clientY:250,timeStamp:300});
+  await handle.fire('pointercancel');
+  await handle.fire('pointerup', {pointerId:1,clientX:100,clientY:250,timeStamp:310});
+  assert.equal(a.$('editor-dialog').open, true);
+});
+test('a gesture starting on the close button is not treated as a sheet drag', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130, 300, {target:a.$('editor-close')});
+  assert.equal(a.$('editor-dialog').open, true);
+});
+test('clear day and Undo restore the exact previous plan', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  await a.$('clear-day').click();
+  assert.equal(a.saved().entries[1], undefined);
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), original());
+});
+test('unreadable saved data opens recovery and is left untouched', () => {
+  const a = app('{bad data', true);
+  assert.equal(a.$('recovery-dialog').open, true);
+  assert.equal(a.storage.getItem(budget.DATA_KEY), '{bad data');
+});
+test('cross-window updates preserve drafts and prevent stale edits from overwriting data', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  a.$('entry-fields').children[0].querySelector('.entry-name').value = 'Unsaved draft';
+  const external = original();
+  external.entries[1][0].cents = -50000;
+  a.storage.setItem(budget.DATA_KEY, JSON.stringify(external));
+  await a.window.fire('storage', {key:budget.DATA_KEY});
+  assert.equal(a.$('editor-dialog').open, true);
+  assert.equal(a.$('entry-fields').children[0].querySelector('.entry-name').value, 'Unsaved draft');
+  await submit(a.$('editor-form'));
+  assert.match(a.$('editor-error').textContent, /another Budget window/);
+  assert.deepEqual(a.saved(), external);
+});
+test('existing v1 users migrate directly into the new view without setup', () => {
+  const legacy = {payDay:25,entries:{25:{name:'Salary',type:'+',amount:3000},1:{name:'Mortgage',type:'',amount:-1000}}};
+  const a = app(null, false, legacy);
+  assert.equal(a.$('setup-dialog').open, false);
+  assert.equal(a.saved().entries[1][0].cents, -100000);
+  assert.deepEqual(JSON.parse(a.storage.getItem(budget.LEGACY_KEY)), legacy);
+});
+test('negative balances remain signed in both the list and overview', () => {
+  const plan = original();
+  plan.entries[1][0].cents = -400000;
+  const a = app(plan);
+  assert.match(a.$('final-balance').textContent, /-.*1,000\.00/);
+  assert.match(a.$('day-1').querySelector('.day-balance').textContent, /-.*1,000\.00/);
+  assert.equal(a.$('final-balance').classList.contains('negative'), true);
+});
+test('reset needs confirmation, preserves payday, and can be undone', async () => {
+  const a = app();
+  await a.$('reset-button').click();
+  assert.deepEqual(a.saved(), original());
+  await submit(a.$('confirm-form'));
+  assert.equal(a.saved().payDay, 25);
+  assert.deepEqual(a.saved().entries, {});
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), original());
+});
+test('saved item names and IDs cannot inject markup into the editor', async () => {
+  const plan = original();
+  plan.entries[1][0].id = '\"><img src=x onerror=alert(1)>';
+  plan.entries[1][0].name = '<script>alert(1)</script>';
+  const a = app(plan);
+  await a.$('day-1').querySelector('button').click();
+  assert.equal(a.$('entry-fields').querySelector('img'), null);
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, '<script>alert(1)</script>');
+});
+
+test('local previews skip offline caching so new features load directly', () => {
+  const registrations = [];
+  app(original(), false, null, {navigator:{serviceWorker:{register:async url => registrations.push(url)}},location:{hostname:'127.0.0.1'}});
+  assert.deepEqual(registrations, []);
+});
+test('deployed installs still register the offline service worker', () => {
+  const registrations = [];
+  app(original(), false, null, {navigator:{serviceWorker:{register:async url => registrations.push(url)}},location:{hostname:'budget.example'}});
+  assert.deepEqual(registrations, ['./sw.js']);
+});
+
+test('payday can be changed directly from the overview without moving or losing items', async () => {
+  const a = app();
+  await a.$('payday-button').click();
+  assert.equal(a.$('payday-dialog').open, true);
+  assert.equal(a.$('payday-value').value, '25');
+  a.$('payday-value').value = 15;
+  await submit(a.$('payday-form'));
+  assert.equal(a.$('payday-dialog').open, false);
+  assert.equal(a.saved().payDay, 15);
+  assert.deepEqual(a.saved().entries, original().entries);
+  assert.equal(a.$('day-list').children[0].id, 'day-15');
+  assert.match(a.$('payday-label').textContent, /15th/);
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), original());
+});
+test('cancelling payday editing leaves the plan unchanged', async () => {
+  const a = app();
+  await a.$('payday-button').click();
+  a.$('payday-value').value = 10;
+  await a.$('payday-cancel').click();
+  assert.equal(a.$('payday-dialog').open, false);
+  assert.deepEqual(a.saved(), original());
+  await a.$('payday-button').click();
+  assert.equal(a.$('payday-value').value, '25');
+});
+
+test('appearance choices apply immediately, persist and leave the plan unchanged', async () => {
+  const a = app();
+  await a.$('appearance-button').click();
+  assert.equal(a.$('appearance-dialog').open, true);
+  await a.$('appearance-dark').click();
+  assert.equal(a.document.documentElement.dataset.theme, 'dark');
+  assert.equal(a.storage.getItem('budgetAppearance'), 'dark');
+  assert.equal(a.$('appearance-dialog').open, false);
+  assert.deepEqual(a.saved(), original());
+  await a.$('appearance-button').click();
+  await a.$('appearance-light').click();
+  assert.equal(a.document.documentElement.dataset.theme, 'light');
+  const reloaded = app(original(), false, null, {savedAppearance:'light'});
+  assert.equal(reloaded.document.documentElement.dataset.theme, 'light');
+});
+test('System follows device changes while an explicit appearance remains fixed', async () => {
+  let changed;
+  const system = {matches:false,addEventListener:(name, callback)=>{changed=callback;}};
+  const a = app(original(), false, null, {matchMedia:()=>system});
+  assert.equal(a.document.documentElement.dataset.theme, 'light');
+  system.matches = true;
+  changed();
+  assert.equal(a.document.documentElement.dataset.theme, 'dark');
+  await a.$('appearance-light').click();
+  changed();
+  assert.equal(a.document.documentElement.dataset.theme, 'light');
+  await a.$('appearance-system').click();
+  assert.equal(a.document.documentElement.dataset.theme, 'dark');
+  assert.equal(a.storage.getItem('budgetAppearance'), 'system');
+});
+test('the editor carries its day balance and previews draft amounts without saving', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  assert.match(a.$('editor-context').textContent, /3,000.00.*1,999.75/);
+  a.$('entry-fields').querySelector('.entry-amount').value = '500';
+  await a.$('entry-fields').fire('input');
+  assert.match(a.$('editor-context').textContent, /3,000.00.*2,500.00/);
+  assert.deepEqual(a.saved(), original());
+  assert.equal(a.$('editor-dialog').style.getPropertyValue('--editor-ribbon-light'), a.$('day-1').querySelector('button').style.getPropertyValue('--day-bg-light'));
+});

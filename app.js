@@ -1,0 +1,663 @@
+import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
+import { NAME_SUGGESTIONS, suggestNames } from './names.js';
+import { balanceColors } from './colors.js';
+import { initializeFooterGlass } from './glass.js';
+
+const $ = id => document.getElementById(id);
+const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
+const money = cents => currency.format(cents / 100);
+const signedMoney = cents => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`;
+const clone = value => JSON.parse(JSON.stringify(value));
+const newId = () => crypto.randomUUID();
+let plan = null;
+let lastSaved = null;
+let editorSnapshot = '';
+let editingDay = null;
+let editorStale = false;
+let undoPlan = null;
+let toastTimer;
+let confirmationAction;
+let lastToday = new Date().getDate();
+let activeNameAutocomplete = null;
+let editorStartBalance = 0;
+let appearanceChoice = 'system';
+
+const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
+try {
+  const saved = localStorage.getItem('budgetAppearance');
+  if (['light', 'dark', 'system'].includes(saved)) appearanceChoice = saved;
+} catch {}
+function paintAppearance() {
+  const dark = appearanceChoice === 'dark' || (appearanceChoice === 'system' && systemAppearance.matches);
+  document.documentElement.dataset.appearance = appearanceChoice;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', dark ? '#0f1916' : '#f6faf8'));
+  for (const choice of ['light', 'dark', 'system']) {
+    $('appearance-' + choice).setAttribute('aria-pressed', String(choice === appearanceChoice));
+    $('appearance-' + choice).classList.toggle('is-selected', choice === appearanceChoice);
+  }
+  $('appearance-button').setAttribute('aria-label', 'Appearance: ' + appearanceChoice);
+}
+paintAppearance();
+systemAppearance.addEventListener?.('change', () => { if (appearanceChoice === 'system') paintAppearance(); });
+$('appearance-button').addEventListener('click', () => openSheet('appearance-dialog'));
+for (const choice of ['light', 'dark', 'system']) {
+  $('appearance-' + choice).addEventListener('click', () => {
+    appearanceChoice = choice;
+    paintAppearance();
+    closeSheet('appearance-dialog');
+    try { localStorage.setItem('budgetAppearance', choice); }
+    catch { toast('Appearance could not be saved'); }
+  });
+}
+
+function errorAt(id, message = '') {
+  $(id).textContent = message;
+  $(id).hidden = !message;
+}
+
+function editorOriginFrame(sheet) {
+  const origin = sheet._originRect;
+  if (!origin || !sheet.getBoundingClientRect || origin.bottom <= 0 || origin.top >= window.innerHeight) return null;
+  const target = sheet.getBoundingClientRect();
+  if (!target.width || !target.height) return null;
+  const dx = origin.left + origin.width / 2 - target.left - target.width / 2;
+  const dy = origin.top + origin.height / 2 - target.top - target.height / 2;
+  const sx = Math.min(1, Math.max(.45, origin.width / target.width));
+  const sy = Math.min(.5, Math.max(.12, origin.height / target.height));
+  return 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')';
+}
+function openSheet(id) {
+  const sheet = $(id);
+  if (!sheet.open) sheet.showModal();
+  document.body.classList.add('modal-open');
+  sheet.scrollTop = 0;
+  if (sheet.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    sheet._entryAnimation?.cancel();
+    const origin = id === 'editor-dialog' ? editorOriginFrame(sheet) : null;
+    const start = origin || (sheet.classList.contains('sheet') ? 'translateY(32px)' : 'scale(.97)');
+    sheet._entryAnimation = sheet.animate([
+      { opacity: origin ? 0 : .5, transform: start },
+      { opacity: 1, transform: 'translate(0, 0) scale(1)' }
+    ], { duration: origin ? 360 : 240, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    sheet._entryAnimation.finished.catch(() => {});
+  }
+}
+function closeSheet(id, connected = true) {
+  activeNameAutocomplete?.close();
+  const sheet = $(id);
+  if (sheet._exitAnimation && connected) return;
+  sheet._entryAnimation?.cancel();
+  const finish = () => {
+    sheet.close();
+    sheet._exitAnimation?.cancel();
+    sheet._exitAnimation = null;
+    if (!document.querySelector('dialog[open]')) document.body.classList.remove('modal-open');
+    if (id === 'editor-dialog') $('day-' + sheet._originDay)?.querySelector('button')?.focus({ preventScroll: true });
+  };
+  if (id === 'editor-dialog' && connected && sheet.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    sheet._originRect = $('day-' + sheet._originDay)?.querySelector('button')?.getBoundingClientRect?.();
+    const origin = editorOriginFrame(sheet);
+    if (origin) {
+      sheet._exitAnimation = sheet.animate([
+        { opacity: 1, transform: 'translate(0, 0) scale(1)' },
+        { opacity: 0, transform: origin }
+      ], { duration: 200, easing: 'cubic-bezier(.4, 0, 1, 1)' });
+      sheet._exitAnimation.finished.then(finish).catch(finish);
+      return;
+    }
+  }
+  finish();
+}
+
+function toast(message, previous = null) {
+  clearTimeout(toastTimer);
+  undoPlan = previous;
+  $('toast-message').textContent = message;
+  $('undo-button').hidden = !previous;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; undoPlan = null; }, previous ? 12000 : 4500);
+}
+
+function commit(next, { recovery = false } = {}) {
+  if (localStorage.getItem(DATA_KEY) !== lastSaved) throw new Error('Plan changed in another Budget window. Close and reopen this editor.');
+  if (recovery) {
+    localStorage.setItem(RECOVERY_KEY, JSON.stringify({ current: localStorage.getItem(DATA_KEY), legacy: localStorage.getItem(LEGACY_KEY) }));
+  }
+  const saved = savePlan(localStorage, next);
+  plan = saved;
+  lastSaved = JSON.stringify(saved);
+  render();
+}
+
+function render() {
+  if (!plan) return;
+  const summary = summarize(plan);
+  const formatted = money(summary.balance);
+  const decimalIndex = formatted.lastIndexOf('.');
+  const big = document.createTextNode(formatted.slice(0, decimalIndex));
+  const decimals = document.createElement('span');
+  decimals.textContent = formatted.slice(decimalIndex);
+  $('final-balance').replaceChildren(big, decimals);
+  $('final-balance').classList.toggle('negative', summary.balance < 0);
+  $('footer-balance').textContent = money(summary.balance);
+  $('footer-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
+  $('footer-balance').classList.toggle('negative', summary.balance < 0);
+  $('balance-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
+  $('income-total').textContent = money(summary.income);
+  $('outgoings-total').textContent = money(summary.outgoings);
+  $('payday-label').textContent = `Payday · ${ordinal(plan.payDay)}`;
+  const today = new Date().getDate();
+  const fragment = document.createDocumentFragment();
+  for (const row of summary.rows) {
+    const li = document.createElement('li');
+    li.id = `day-${row.day}`;
+    li.classList.toggle('today', row.day === today);
+    li.classList.toggle('below-zero', row.balance < 0);
+    li.classList.toggle('is-empty', !row.items.length);
+    li.classList.toggle('is-payday', row.day === plan.payDay);
+    const button = document.createElement('button');
+    button.className = 'day-row';
+    button.type = 'button';
+    // Fade the teal into grey as the balance falls; blank days inherit their balance.
+    const colors = balanceColors(row.strength);
+    button.style.setProperty('--day-bg-light', colors.light);
+    button.style.setProperty('--day-bg-dark', colors.dark);
+    button.style.setProperty('--day-rgb-light', colors.lightRgb);
+    button.style.setProperty('--day-rgb-dark', colors.darkRgb);
+    button.innerHTML = '<span class="day-date"></span><span class="day-description"><span class="day-name"></span><span class="day-detail"></span></span><span class="day-balance"></span>';
+    const date = button.querySelector('.day-date');
+    date.append(document.createTextNode(String(row.day)));
+    const suffix = document.createElement('sup');
+    suffix.textContent = ordinal(row.day).replace(String(row.day), '');
+    date.append(suffix);
+    const name = button.querySelector('.day-name');
+    name.textContent = row.items.length ? row.items.map(item => item.name).join(', ') : '';
+    name.classList.toggle('day-empty', !row.items.length);
+    const detail = button.querySelector('.day-detail');
+    if (row.items.length) {
+      const net = document.createElement('span');
+      net.className = 'day-net';
+      net.textContent = signedMoney(row.net);
+      detail.append(net);
+      if (row.items.length > 1) detail.append(document.createTextNode(`· ${row.items.length} items`));
+    }
+    detail.hidden = !row.items.length;
+    if (row.day === today) button.setAttribute('aria-current', 'date');
+    const balance = button.querySelector('.day-balance');
+    balance.textContent = money(row.balance);
+    balance.classList.toggle('negative', row.balance < 0);
+    button.setAttribute('aria-label', `${ordinal(row.day)}${row.day === today ? ', today' : ''}${row.day === plan.payDay ? ', payday' : ''}. ${row.items.length ? row.items.map(item => `${item.name}, ${signedMoney(item.cents)}`).join('; ') : 'No items'}. Balance ${money(row.balance)}. Add or edit items.`);
+    button.addEventListener('click', () => openEditor(row.day));
+    li.append(button);
+    fragment.append(li);
+  }
+  $('day-list').replaceChildren(fragment);
+}
+
+for (const id of ['setup-payday', 'entry-day', 'payday-value']) {
+  for (let day = 1; day <= 31; day++) {
+    const option = document.createElement('option');
+    option.value = day;
+    option.textContent = ordinal(day);
+    $(id).append(option);
+  }
+}
+
+function attachNameAutocomplete(input, incomeOnly = false) {
+  const field = input.parentElement;
+  const popup = document.createElement('span');
+  popup.id = `names-${newId()}`;
+  popup.className = 'name-suggestions';
+  popup.setAttribute('role', 'listbox');
+  popup.setAttribute('aria-label', 'Name suggestions');
+  popup.hidden = true;
+  field.classList.add('name-field');
+  field.append(popup);
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-label', incomeOnly ? 'Income name' : 'Name');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', popup.id);
+  input.setAttribute('aria-expanded', 'false');
+  input.setAttribute('spellcheck', 'false');
+  input.setAttribute('autocorrect', 'off');
+  let matches = [];
+  let activeIndex = -1;
+  const close = () => {
+    popup.hidden = true;
+    activeIndex = -1;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    if (activeNameAutocomplete === api) activeNameAutocomplete = null;
+  };
+  const position = () => {
+    if (popup.hidden || !input.getBoundingClientRect) return;
+    const sheetBounds = input.closest('dialog').getBoundingClientRect();
+    const fieldBounds = field.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const bottom = Math.min(sheetBounds.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight);
+    const top = Math.max(sheetBounds.top, viewport?.offsetTop || 0);
+    const below = bottom - fieldBounds.bottom - 12;
+    const above = fieldBounds.top - top - 12;
+    const opensUp = below < 140 && above > below;
+    popup.classList.toggle('opens-up', opensUp);
+    popup.style.setProperty('--suggestions-height', `${Math.max(44, Math.min(230, opensUp ? above : below))}px`);
+  };
+  const activate = index => {
+    activeIndex = index;
+    [...popup.children].forEach((option, optionIndex) => {
+      option.classList.toggle('is-active', optionIndex === index);
+      option.setAttribute('aria-selected', String(optionIndex === index));
+    });
+    input.setAttribute('aria-activedescendant', popup.children[index].id);
+    popup.children[index].scrollIntoView({ block: 'nearest' });
+  };
+  const choose = index => {
+    input.value = matches[index];
+    close();
+  };
+  const refresh = () => {
+    activeNameAutocomplete?.close();
+    const existing = Object.values(plan?.entries || {}).flat().filter(item => !incomeOnly || item.cents >= 0).map(item => item.name);
+    matches = suggestNames(input.value, existing, incomeOnly ? ['Salary', 'Pay', 'Other income'] : NAME_SUGGESTIONS);
+    popup.replaceChildren();
+    if (!matches.length) { close(); return; }
+    matches.forEach((name, index) => {
+      const option = document.createElement('span');
+      option.id = `${popup.id}-${index}`;
+      option.className = 'name-suggestion';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      const query = input.value.trim().toLowerCase();
+      const at = name.toLowerCase().indexOf(query);
+      if (query && at >= 0) {
+        const match = document.createElement('mark');
+        match.textContent = name.slice(at, at + query.length);
+        option.append(document.createTextNode(name.slice(0, at)), match, document.createTextNode(name.slice(at + query.length)));
+      } else option.textContent = name;
+      // Keep input focus and the keyboard while selecting a suggestion.
+      option.addEventListener('pointerdown', event => event.preventDefault());
+      option.addEventListener('click', () => choose(index));
+      popup.append(option);
+    });
+    popup.hidden = false;
+    activeIndex = -1;
+    input.setAttribute('aria-expanded', 'true');
+    activeNameAutocomplete = api;
+    position();
+  };
+  const api = { close, position };
+  input.addEventListener('input', event => { if (!event.isComposing) refresh(); });
+  input.addEventListener('compositionend', refresh);
+  input.addEventListener('focus', refresh);
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (popup.hidden) refresh();
+      if (!matches.length) return;
+      event.preventDefault();
+      activate(event.key === 'ArrowDown' ? (activeIndex + 1) % matches.length : (activeIndex <= 0 ? matches.length - 1 : activeIndex - 1));
+    } else if (event.key === 'Enter' && !popup.hidden && activeIndex >= 0) {
+      event.preventDefault();
+      choose(activeIndex);
+    } else if (event.key === 'Escape' && !popup.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === 'Tab') close();
+  });
+}
+
+attachNameAutocomplete($('setup-name'), true);
+window.addEventListener('resize', () => activeNameAutocomplete?.position());
+window.visualViewport?.addEventListener('resize', () => activeNameAutocomplete?.position());
+
+function addField(item = null, focus = false) {
+  const controlId = newId();
+  const id = item?.id || controlId;
+  const card = document.createElement('div');
+  card.className = 'entry-card';
+  card.dataset.id = id;
+  card.innerHTML = `<div class="entry-card-heading"><div class="type-toggle" role="group" aria-label="Item type"><label><input type="radio" name="type-${controlId}" value="outgoing"><span>− Outgoing</span></label><label><input type="radio" name="type-${controlId}" value="income"><span>+ Income</span></label></div><button type="button" class="icon-button remove-item" aria-label="Remove item"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div><label class="field">Name<input class="entry-name" type="text" placeholder="e.g. Electricity" maxlength="100" autocomplete="off"></label><label class="field">Amount <span class="label-note">€</span><input class="entry-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>`;
+  card.querySelector(`input[value="${item && item.cents >= 0 ? 'income' : 'outgoing'}"]`).checked = true;
+  card.querySelector('.entry-name').value = item?.name || '';
+  attachNameAutocomplete(card.querySelector('.entry-name'));
+  card.querySelector('.entry-amount').value = item ? (Math.abs(item.cents) / 100).toFixed(2) : '';
+  const remove = card.querySelector('.remove-item');
+  remove.addEventListener('click', () => {
+    const next = card.nextElementSibling || card.previousElementSibling;
+    card.remove();
+    (next?.querySelector('.entry-name') || $('another-item')).focus();
+    updateEditorPreview();
+  });
+  $('entry-fields').append(card);
+  if (focus) card.querySelector('.entry-name').focus();
+}
+
+function editorValue() {
+  return JSON.stringify({ day: $('entry-day').value, cards: [...$('entry-fields').children].map(card => ({ id: card.dataset.id, name: card.querySelector('.entry-name').value, amount: card.querySelector('.entry-amount').value, type: card.querySelector('input:checked').value })) });
+}
+
+function updateEditorPreview() {
+  let net = 0;
+  for (const card of $('entry-fields').children) {
+    const value = card.querySelector('.entry-amount').value.trim();
+    if (!value) continue;
+    try {
+      const cents = moneyToCents(value);
+      if (cents < 0) throw new Error('Invalid');
+      net += card.querySelector('input:checked').value === 'outgoing' ? -cents : cents;
+    } catch { $('editor-context').textContent = money(editorStartBalance) + ' → …'; return; }
+  }
+  $('editor-context').textContent = 'Balance ' + money(editorStartBalance) + (net ? ' → ' + money(editorStartBalance + net) : '');
+}
+$('entry-fields').addEventListener('input', updateEditorPreview);
+
+function openEditor(day, adding = false) {
+  if (!plan) return;
+  activeNameAutocomplete?.close();
+  editingDay = adding ? null : day;
+  const row = summarize(plan).rows.find(value => value.day === day);
+  editorStartBalance = adding ? row.balance : row.balance - row.net;
+  const origin = $(`day-${day}`)?.querySelector('button');
+  $('editor-dialog')._originDay = adding ? null : day;
+  $('editor-dialog')._originRect = adding ? null : origin?.getBoundingClientRect?.();
+  $('editor-dialog').style.setProperty('--editor-ribbon-light', origin?.style.getPropertyValue?.('--day-bg-light') || '#b2e9d8');
+  $('editor-dialog').style.setProperty('--editor-ribbon-dark', origin?.style.getPropertyValue?.('--day-bg-dark') || '#255746');
+  editorStale = false;
+  $('editor-title').textContent = adding ? 'Add item' : ordinal(day);
+  $('entry-day').value = day;
+  $('entry-day').disabled = !adding;
+  $('entry-day').parentElement.hidden = !adding;
+  $('clear-day').hidden = adding || !(plan.entries[day]?.length);
+  $('entry-fields').replaceChildren();
+  if (adding) addField();
+  else {
+    for (const item of plan.entries[day] || []) addField(item);
+    if (!$('entry-fields').children.length) addField();
+  }
+  errorAt('editor-error');
+  $('discard-prompt').hidden = true;
+  editorSnapshot = editorValue();
+  updateEditorPreview();
+  $(`day-${day}`)?.classList.add('is-editing');
+  openSheet('editor-dialog');
+  // Keep the keyboard closed until a field is selected on iPhone.
+  $('editor-close').focus({ preventScroll: true });
+}
+
+function requestEditorClose() {
+  if (editorValue() !== editorSnapshot) {
+    $('discard-prompt').hidden = false;
+    $('keep-editing').focus();
+    $('discard-prompt').scrollIntoView({ block: 'nearest' });
+  } else closeSheet('editor-dialog');
+}
+
+$('editor-close').addEventListener('click', requestEditorClose);
+$('editor-dialog').addEventListener('cancel', event => { event.preventDefault(); requestEditorClose(); });
+$('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; $('entry-fields').querySelector('input')?.focus(); });
+$('discard-changes').addEventListener('click', () => closeSheet('editor-dialog'));
+
+// Drag only the handle/header, leaving form fields and sheet scrolling alone.
+{
+  const sheet = $('editor-dialog');
+  let drag = null;
+  let dismissAnimation = null;
+  const resetDrag = () => {
+    drag = null;
+    sheet.classList.remove('is-dragging');
+    sheet.style.setProperty('--sheet-drag-y', '0px');
+  };
+  const dismiss = distance => {
+    if (editorValue() !== editorSnapshot) {
+      resetDrag();
+      requestEditorClose();
+      return;
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !sheet.animate) {
+      resetDrag();
+      closeSheet('editor-dialog', false);
+      return;
+    }
+    dismissAnimation = sheet.animate([
+      { transform: `translateY(${distance}px)` },
+      { transform: 'translateY(100vh)' }
+    ], { duration: 180, easing: 'cubic-bezier(.3, 0, .7, .4)', fill: 'forwards' });
+    resetDrag();
+    dismissAnimation.finished.then(() => closeSheet('editor-dialog', false)).catch(() => {});
+  };
+  for (const surface of [sheet.querySelector('.sheet-handle'), sheet.querySelector('.sheet-header')]) {
+    surface.addEventListener('pointerdown', event => {
+      if (event.isPrimary === false || event.button !== 0 || dismissAnimation || event.target.closest('button, input, select, textarea, a')) return;
+      sheet._entryAnimation?.cancel();
+      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY, lastTime: event.timeStamp, distance: 0, velocity: 0 };
+      surface.setPointerCapture?.(event.pointerId);
+    });
+    surface.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const down = event.clientY - drag.startY;
+      if (!drag.distance && Math.abs(event.clientX - drag.startX) > Math.max(12, Math.abs(down))) {
+        resetDrag();
+        return;
+      }
+      drag.velocity = (event.clientY - drag.lastY) / Math.max(1, event.timeStamp - drag.lastTime);
+      drag.lastY = event.clientY;
+      drag.lastTime = event.timeStamp;
+      drag.distance = Math.max(0, down);
+      if (drag.distance > 0) {
+        sheet.classList.add('is-dragging');
+        sheet.style.setProperty('--sheet-drag-y', `${drag.distance}px`);
+        event.preventDefault();
+      }
+    });
+    surface.addEventListener('pointerup', event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const { distance } = drag;
+      const velocity = event.timeStamp - drag.lastTime <= 100 ? drag.velocity : 0;
+      surface.releasePointerCapture?.(event.pointerId);
+      if (distance >= 100 || (distance >= 40 && velocity > .65)) dismiss(distance);
+      else resetDrag();
+    });
+    surface.addEventListener('pointercancel', resetDrag);
+    surface.addEventListener('lostpointercapture', resetDrag);
+  }
+  sheet.addEventListener('close', () => {
+    sheet._entryAnimation?.cancel();
+    document.querySelectorAll('.is-editing').forEach(row => row.classList.remove('is-editing'));
+    dismissAnimation?.cancel();
+    dismissAnimation = null;
+    resetDrag();
+  });
+}
+
+$('another-item').addEventListener('click', () => addField(null, true));
+$('add-button').addEventListener('click', () => openEditor(new Date().getDate(), true));
+
+$('editor-form').addEventListener('submit', event => {
+  event.preventDefault();
+  try {
+    if (editorStale) throw new Error('Plan changed in another Budget window. Close and reopen this editor.');
+    const day = Number($('entry-day').value);
+    const items = [];
+    for (const [index, card] of [...$('entry-fields').children].entries()) {
+      const name = card.querySelector('.entry-name').value.trim();
+      const amount = card.querySelector('.entry-amount').value.trim();
+      if (!name && !amount) continue;
+      if (!name) { card.querySelector('.entry-name').focus(); throw new Error(`Give item ${index + 1} a name.`); }
+      if (!amount) { card.querySelector('.entry-amount').focus(); throw new Error(`Enter an amount for ${name}.`); }
+      let cents;
+      try { cents = moneyToCents(amount); } catch (error) { card.querySelector('.entry-amount').focus(); throw error; }
+      if (cents < 0) throw new Error('Enter a positive amount, then choose Outgoing or Income.');
+      items.push({ id: card.dataset.id, name, cents: card.querySelector('input:checked').value === 'outgoing' ? -cents : cents });
+    }
+    if (!items.length && editingDay === null) throw new Error('Enter a name and amount.');
+    const previous = clone(plan);
+    const next = updateDay(plan, day, items, editingDay === null);
+    commit(next);
+    closeSheet('editor-dialog');
+    toast(items.length ? 'Saved' : 'Day cleared', previous);
+    $(`day-${day}`).querySelector('button').focus({ preventScroll: true });
+  } catch (error) { errorAt('editor-error', error.message); }
+});
+
+$('clear-day').addEventListener('click', () => {
+  try {
+    if (editorStale) throw new Error('Plan changed in another Budget window. Close and reopen this editor.');
+    const previous = clone(plan);
+    const next = updateDay(plan, editingDay, []);
+    commit(next);
+    closeSheet('editor-dialog');
+    toast('Day cleared', previous);
+  } catch (error) { errorAt('editor-error', error.message); }
+});
+
+$('undo-button').addEventListener('click', () => {
+  if (!undoPlan) return;
+  try { commit(undoPlan); toast('Change undone'); }
+  catch (error) { toast(error.message); }
+});
+
+$('entry-day').addEventListener('change', () => {
+  $('editor-title').textContent = 'Add item';
+  editorStartBalance = summarize(plan).rows.find(row => row.day === Number($('entry-day').value)).balance;
+  updateEditorPreview();
+});
+$('today-button').addEventListener('click', () => {
+  const row = $(`day-${new Date().getDate()}`);
+  if (!row) return;
+  row.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+  row.querySelector('button').focus({ preventScroll: true });
+  row.classList.remove('flash');
+  requestAnimationFrame(() => row.classList.add('flash'));
+});
+
+$('payday-button').addEventListener('click', () => {
+  if (!plan) return;
+  $('payday-value').value = plan.payDay;
+  errorAt('payday-error');
+  openSheet('payday-dialog');
+});
+$('payday-cancel').addEventListener('click', () => closeSheet('payday-dialog'));
+$('payday-form').addEventListener('submit', event => {
+  event.preventDefault();
+  try {
+    const payDay = Number($('payday-value').value);
+    if (payDay === plan.payDay) { closeSheet('payday-dialog'); return; }
+    const previous = clone(plan);
+    commit({ ...clone(plan), payDay });
+    closeSheet('payday-dialog');
+    toast('Payday saved', previous);
+  } catch (error) { errorAt('payday-error', error.message); }
+});
+
+$('setup-form').addEventListener('submit', event => {
+  event.preventDefault();
+  try {
+    const payDay = Number($('setup-payday').value);
+    const name = $('setup-name').value.trim();
+    const cents = moneyToCents($('setup-amount').value);
+    if (!name || cents <= 0) throw new Error('Enter an income name and an amount greater than zero.');
+    commit({ version: 2, payDay, entries: { [payDay]: [{ id: newId(), name, cents }] } });
+    closeSheet('setup-dialog');
+    toast('Saved');
+  } catch (error) { errorAt('setup-error', error.message); }
+});
+$('setup-dialog').addEventListener('cancel', event => event.preventDefault());
+$('recovery-dialog').addEventListener('cancel', event => event.preventDefault());
+
+$('recovery-retry').addEventListener('click', () => location.reload());
+
+function confirmAction(title, description, label, action) {
+  $('confirm-title').textContent = title;
+  $('confirm-description').textContent = description;
+  $('confirm-proceed').textContent = label;
+  confirmationAction = action;
+  errorAt('confirm-error');
+  openSheet('confirm-dialog');
+  $('confirm-cancel').focus();
+}
+$('confirm-cancel').addEventListener('click', () => closeSheet('confirm-dialog'));
+$('confirm-form').addEventListener('submit', event => {
+  event.preventDefault();
+  try { confirmationAction(); closeSheet('confirm-dialog'); }
+  catch (error) { errorAt('confirm-error', error.message); }
+});
+
+$('reset-button').addEventListener('click', () => {
+  if (!plan) return;
+  confirmAction('Reset plan?', 'Clears all items. Keeps payday.', 'Reset plan', () => {
+    const previous = clone(plan);
+    commit({ version: 2, payDay: plan.payDay, entries: {} }, { recovery: true });
+    toast('Plan reset', previous);
+  });
+});
+$('recovery-reset').addEventListener('click', () => confirmAction('New plan?', 'Replaces the current plan. Existing data will be kept as a recovery copy.', 'Continue', () => {
+  lastSaved = localStorage.getItem(DATA_KEY);
+  commit({ version: 2, payDay: 1, entries: {} }, { recovery: true });
+  closeSheet('recovery-dialog');
+  openSheet('setup-dialog');
+}));
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('scroll', () => activeNameAutocomplete?.position(), { passive: true });
+  dialog.addEventListener('close', () => { if (!document.querySelector('dialog[open]')) document.body.classList.remove('modal-open'); });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) return;
+    if (dialog.id === 'editor-dialog') requestEditorClose();
+    else if (['confirm-dialog', 'payday-dialog', 'appearance-dialog'].includes(dialog.id)) closeSheet(dialog.id);
+  });
+}
+
+window.addEventListener('storage', event => {
+  if (event.key !== DATA_KEY && event.key !== null) return;
+  try {
+    const loaded = loadPlan(localStorage);
+    plan = loaded.plan;
+    lastSaved = localStorage.getItem(DATA_KEY);
+    render();
+    // Keep an unsaved draft visible, but do not let it overwrite the newer plan.
+    if ($('editor-dialog').open) {
+      editorStale = true;
+      errorAt('editor-error', 'Plan changed in another Budget window. Draft retained; close and reopen before saving.');
+    }
+    if ($('confirm-dialog').open) closeSheet('confirm-dialog');
+    if ($('payday-dialog').open) closeSheet('payday-dialog');
+    if (plan) toast('Updated in another window');
+    else openSheet('setup-dialog');
+  } catch { showRecovery('The saved plan changed and could not be read.'); }
+});
+
+function showRecovery(message) {
+  errorAt('recovery-error', message);
+  openSheet('recovery-dialog');
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && new Date().getDate() !== lastToday) {
+    lastToday = new Date().getDate();
+    render();
+  }
+});
+
+async function prepareOffline() {
+  if (!('serviceWorker' in navigator)) return;
+  // Local preview always loads current source; deployed iPhone installs stay offline-capable.
+  if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return;
+  try { await navigator.serviceWorker.register('./sw.js'); }
+  catch { /* Retry offline installation on the next online launch. */ }
+}
+
+try {
+  const loaded = loadPlan(localStorage);
+  plan = loaded.plan;
+  lastSaved = localStorage.getItem(DATA_KEY);
+  if (plan) render();
+  else { $('setup-payday').value = 25; openSheet('setup-dialog'); }
+} catch { showRecovery('Storage unavailable or saved data invalid. Retry or reset.'); }
+prepareOffline();
+
+initializeFooterGlass(document.querySelector('.bottom-bar'), $('day-list'));

@@ -1,0 +1,11 @@
+{
+  "name": "budget-app",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "test": "node --test tests/*.test.js",
+    "check": "node --check app.js && node --check budget.js && node --check glass.js && node --check colors.js && node --check names.js && node --check sw.js"
+  }
+}

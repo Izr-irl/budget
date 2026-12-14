@@ -1,700 +1,93 @@
-<!DOCTYPE html>
-<html lang="en">
-
+<!doctype html>
+<html lang="en-IE">
 <head>
-    <link rel="manifest" href="manifest.json">
-    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-
-    <title>Budget App</title>
-    <style>
-        :root {
-            --gradient-bg: linear-gradient(180deg, #ffffffa8, #00000070);
-            --list-item-greyscale: 0;
-            /* Default to transparent */
-            --list-item-bg: #4f8df7d2;
-            /* Original greenish color */
-            --background-color: #F4F8FB;
-            --text-secondary: #ffffffc4;
-            --background-white: #fff;
-            --border-light: #ddd;
-            --background-light: #f9f9f9;
-            --button-bg: #3A6CC3;
-            --button-hover-bg: #2C5282;
-            --danger-bg: #E74C3C;
-            --today-outline: #ffffff;
-            --item-total-bg: #ffffffd0;
-            --item-total-color: #444;
-        }
-
-        html,
-        body {
-            font-family: 'Quicksand', Arial, sans-serif;
-            padding: 0;
-            margin: 0;
-            background-color: var(--background-color);
-        }
-
-        ul {
-            list-style-type: none;
-            padding: 0;
-            background: var(--gradient-bg);
-        }
-
-        li {
-            background-color: var(--list-item-bg);
-            filter: grayscale(var(--list-item-greyscale, 0));
-            margin: 0;
-            cursor: pointer;
-            display: flex;
-            gap: 30px;
-            align-items: center;
-            min-height: 44px;
-            padding: 10px 16px;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-        }
-
-        li:not(:last-child) {
-            border-bottom: 1px solid rgba(0, 0, 0, 0.04);
-        }
-
-        .entry-name {
-            padding: 0 6px;
-        }
-
-        .entry-type,
-        .entry-amount {
-            margin-left: 4px;
-        }
-
-        li.today {
-            outline: 1px solid var(--today-outline);
-            outline-offset: -1px;
-            border-left: 5px solid var(--today-outline);
-            /* No background fill, keep greyscale */
-        }
-
-        .day-number {
-            font-weight: bold;
-            font-family: 'Roboto Mono', 'Menlo', 'Consolas', monospace;
-            display: inline-block;
-            width: 2.5ch;
-            text-align: right;
-        }
-
-        .entry-name {
-            flex: 1;
-        }
-
-        .entry-type,
-        .entry-amount {
-            font-weight: bold;
-        }
-
-        .item-total {
-            display: inline-block;
-            background: rgba(255, 255, 255, 0.85);
-            color: var(--item-total-color);
-            font-size: 0.95em;
-            font-weight: 600;
-            border-radius: 999px;
-            padding: 2px 12px;
-            margin-left: 8px;
-            min-width: 48px;
-            text-align: center;
-            letter-spacing: 0.02em;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-            border: 1px solid #e0e7ef;
-        }
-
-        dialog {
-            padding: 32px 20px;
-            border: none;
-            border-radius: 10px;
-            max-width: 95vw;
-            width: 400px;
-        }
-
-        dialog label,
-        dialog input,
-        dialog select,
-        dialog button {
-            display: block;
-            min-height: 44px;
-            font-size: 1.1em;
-            margin: 5px 0;
-        }
-
-        dialog input,
-        dialog select {
-            width: 100%;
-            box-sizing: border-box;
-            padding: 8px 12px;
-            margin-bottom: 12px;
-        }
-
-        dialog button {
-            min-width: 44px;
-            padding: 10px 18px;
-            margin-top: 10px;
-        }
-
-        #total {
-            font-weight: bold;
-            position: fixed;
-            bottom: 0;
-            background: var(--background-white);
-            width: 100%;
-            height: 4.5rem;
-            margin: 0;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0 1rem env(safe-area-inset-bottom, 16px) 1rem;
-            font-size: 1.2em;
-        }
-
-        .entry-field-group {
-            border: 1px solid var(--border-light);
-            padding: 10px;
-            margin-bottom: 10px;
-            border-radius: 4px;
-            background-color: var(--background-light);
-        }
-
-        button {
-            background-color: var(--button-bg);
-            color: white;
-            border: none;
-            padding: 8px 16px;
-            border-radius: 4px;
-            cursor: pointer;
-        }
-
-        button:hover {
-            background-color: var(--button-hover-bg);
-        }
-
-        #number-list {
-            display: grid;
-            gap: 0;
-            margin: 0 0 3.15rem 0;
-        }
-
-        h1 {
-            display: none;
-        }
-
-        #settingsButton {
-            display: none;
-        }
-
-        .resetButton {
-            background-color: var(--danger-bg);
-            z-index: 1000;
-            position: fixed;
-            right: 11px;
-        }
-
-        /* Visually hide text but keep for screen readers */
-        .visually-hidden {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            padding: 0;
-            margin: -1px;
-            overflow: hidden;
-            clip: rect(0, 0, 0, 0);
-            white-space: nowrap;
-            border: 0;
-        }
-
-        .dialog-actions {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 16px;
-            margin-top: 18px;
-        }
-
-        .dialog-actions button {
-            width: 68px;
-            height: 68px;
-            min-width: 44px;
-            min-height: 44px;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.7em;
-            padding: 0;
-        }
-
-        .dialog-actions button i {
-            margin: 0;
-        }
-
-        .dialog-actions button.disabled {
-            background-color: #e0e0e0 !important;
-            color: #aaa !important;
-            border: none;
-            pointer-events: none;
-            opacity: 0.6;
-        }
-
-        .dialog-actions button.disabled i {
-            color: #aaa !important;
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6faf8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1916" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Budget">
+  <meta name="description" content="Repeating monthly budget.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <script>
+    (() => {
+      let choice = 'system';
+      try { choice = localStorage.getItem('budgetAppearance') || 'system'; } catch {}
+      if (!['light', 'dark', 'system'].includes(choice)) choice = 'system';
+      document.documentElement.dataset.appearance = choice;
+      document.documentElement.dataset.theme = choice === 'dark' || (choice === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    })();
+  </script>
+  <link rel="stylesheet" href="./app.css">
+  <title>Budget</title>
 </head>
-
 <body>
-    <h1>Budget App</h1>
-    <button id="settingsButton">Settings</button>
-    <ul id="number-list"></ul>
-    <div id="total"><span id="totalText">Total: 0</span><button class="resetButton">Reset App Data</button></div>
-
-    <dialog id="settingsDialog">
-        <form method="dialog">
-            <label>Pay Day
-                <input type="number" id="payDay" min="1" max="31">
-            </label>
-            <button id="saveSettings"><i class="ri-save-3-line"></i> Save</button>
-            <button type="button" id="closeSettings">Close</button>
-        </form>
-    </dialog>
-
-    <dialog id="entryDialog">
-        <form method="dialog">
-            <div id="fieldsContainer">
-                <div class="entry-field-group">
-                    <label>Name <input type="text" class="entryName"></label>
-                    <label>Plus or Minus
-                        <select class="entryType">
-                            <option value="-">Minus</option>
-                            <option value="+">Plus</option>
-                        </select>
-                    </label>
-                    <label>Amount <input type="number" class="entryAmount" min="1"
-                            oninput="this.value = Math.abs(this.value)"></label>
-                </div>
-            </div>
-            <div class="dialog-actions">
-                <button id="addFieldButton" type="button"><i class="ri-add-box-line"></i><span
-                        class="visually-hidden">Add Field</span></button>
-
-                <button type="button" id="closeButton"><i class="ri-close-line"></i><span
-                        class="visually-hidden">Close</span></button>
-                <button id="okButton"><i class="ri-check-line"></i><span class="visually-hidden">OK</span></button>
-            </div>
-        </form>
-    </dialog>
-
-    <dialog id="initialPayDayDialog">
-        <form method="dialog">
-            <h2>Initial Setup</h2>
-            <label>Specify a "Pay Day":
-                <input type="number" id="initialPayDay" min="1" max="31" required>
-            </label>
-            <label>Name:
-                <input type="text" id="initialPayDayName" required>
-            </label>
-            <label>Enter a value:
-                <input type="number" id="initialPayDayValue" min="1" required>
-            </label>
-            <button id="setInitialPayDay">OK</button>
-        </form>
-    </dialog>
-
-    <script>
-        // DOM Elements
-        const list = document.getElementById("number-list");
-        const dialog = document.getElementById("entryDialog");
-        const settingsDialog = document.getElementById("settingsDialog");
-        const totalDisplay = document.getElementById("total");
-        const closeButton = document.getElementById("closeButton");
-        const settingsButton = document.getElementById("settingsButton");
-        const saveSettings = document.getElementById("saveSettings");
-        const closeSettings = document.getElementById("closeSettings");
-        const payDayInput = document.getElementById("payDay");
-        const addFieldButton = document.getElementById("addFieldButton");
-        const fieldsContainer = document.getElementById("fieldsContainer");
-
-        // Initial Pay Day Dialog Elements
-        const initialPayDayDialog = document.getElementById("initialPayDayDialog");
-        const initialPayDayInput = document.getElementById("initialPayDay");
-        const initialPayDayValueInput = document.getElementById("initialPayDayValue");
-        const initialPayDayNameInput = document.getElementById("initialPayDayName");
-        const setInitialPayDayButton = document.getElementById("setInitialPayDay");
-
-        // Variables
-        let currentItem;
-        let payDay = 1;
-
-        // App data structure
-        let budgetData = {
-            payDay: 1,
-            entries: {} // Will store entries by day number
-        };
-
-        // Load data from localStorage
-        function loadFromLocalStorage() {
-            const savedData = localStorage.getItem('budgetAppData');
-            if (savedData) {
-                try {
-                    budgetData = JSON.parse(savedData);
-                    payDay = budgetData.payDay;
-                    return true;
-                } catch (e) {
-                    console.error('Error loading data from localStorage:', e);
-                    return false;
-                }
-            }
-            return false;
-        }
-
-        // Save data to localStorage
-        function saveToLocalStorage() {
-            try {
-                localStorage.setItem('budgetAppData', JSON.stringify(budgetData));
-            } catch (e) {
-                console.error('Error saving to localStorage:', e);
-                alert('Failed to save data. Local storage might be full or disabled.');
-            }
-        }
-
-        // Collect data from the list and save it
-        function saveListData() {
-            const entries = {};
-            document.querySelectorAll("#number-list li").forEach(li => {
-                const day = parseInt(li.dataset.number);
-                const name = li.querySelector(".entry-name").textContent;
-                const type = li.querySelector(".entry-type").textContent;
-                const amount = li.querySelector(".entry-amount").textContent;
-
-                if (name && amount) {
-                    entries[day] = {
-                        name,
-                        type,
-                        amount: parseInt(amount)
-                    };
-                }
-            });
-
-            budgetData.entries = entries;
-            budgetData.payDay = payDay;
-            saveToLocalStorage();
-        }
-
-        // Generate the list of days
-        function generateList() {
-            list.innerHTML = "";
-            const today = new Date().getDate();
-            function getDaySuffix(day) {
-                if (day >= 11 && day <= 13) return 'th';
-                switch (day % 10) {
-                    case 1: return 'st';
-                    case 2: return 'nd';
-                    case 3: return 'rd';
-                    default: return 'th';
-                }
-            }
-            for (let i = 0; i < 31; i++) {
-                let day = ((payDay - 1 + i) % 31) + 1;
-                let li = document.createElement("li");
-                li.dataset.number = day;
-                li.innerHTML = `<span class="day-number">${day}<sup>${getDaySuffix(day)}</sup></span> <span class="entry-name"></span> <span class="entry-type"></span> <span class="entry-amount"></span>`;
-                if (day === today) {
-                    li.classList.add('today');
-                }
-                li.addEventListener("click", () => {
-                    currentItem = li;
-                    fieldsContainer.innerHTML = "";
-                    const entry = budgetData.entries[day];
-                    addEntryField();
-                    if (entry) {
-                        // Pre-fill values for editing
-                        const nameInput = fieldsContainer.querySelector('.entryName');
-                        const typeSelect = fieldsContainer.querySelector('.entryType');
-                        const amountInput = fieldsContainer.querySelector('.entryAmount');
-                        if (nameInput) nameInput.value = entry.name;
-                        if (typeSelect) typeSelect.value = entry.type;
-                        if (amountInput) amountInput.value = entry.amount;
-                        // Show Delete button
-                        if (!fieldsContainer.parentElement.querySelector('.dialog-actions').contains(deleteEntryButton)) {
-                            let actions = fieldsContainer.parentElement.querySelector('.dialog-actions');
-                            if (actions) actions.prepend(deleteEntryButton);
-                        }
-                        deleteEntryButton.classList.remove('disabled');
-                    } else {
-                        // Grey out Delete button
-                        deleteEntryButton.classList.add('disabled');
-                    }
-                    dialog.showModal();
-                });
-                list.appendChild(li);
-            }
-
-            // Apply saved entries to the list (no Edit button)
-            if (budgetData.entries) {
-                document.querySelectorAll("#number-list li").forEach(li => {
-                    const day = parseInt(li.dataset.number);
-                    const entry = budgetData.entries[day];
-                    if (entry) {
-                        li.querySelector(".entry-name").textContent = entry.name;
-                        li.querySelector(".entry-type").textContent = '';
-                        li.querySelector(".entry-amount").textContent = entry.type + entry.amount;
-                    }
-                });
-            }
-
-            updateTotal();
-        }
-
-        // Add a new entry field to the dialog
-        function addEntryField() {
-            const fieldGroup = document.createElement("div");
-            fieldGroup.className = "entry-field-group";
-            fieldGroup.innerHTML = `
-                <label>Name <input type="text" class="entryName"></label>
-                <label>Plus or Minus
-                    <select class="entryType">
-                        <option value="-">Minus</option>
-                        <option value="+">Plus</option>                      
-                    </select>
-                </label>
-                <label>Amount <input type="number" class="entryAmount" min="1" oninput="this.value = Math.abs(this.value)"></label>
-            `;
-            fieldsContainer.appendChild(fieldGroup);
-        }
-
-        // Update the total and the visual representation
-        function updateTotal() {
-            let total = 0;
-            let runningTotal = 0;
-            let payDayAmount = 0;
-            const listItems = document.querySelectorAll("#number-list li");
-
-            // First pass - capture pay day amount and calculate totals
-            listItems.forEach(li => {
-                const amountEl = li.querySelector(".entry-amount");
-                const typeEl = li.querySelector(".entry-type");
-                const value = parseInt(amountEl.textContent.trim());
-
-                if (!isNaN(value)) {
-                    const adjustment = typeEl.textContent.trim() === "-" ? -value : value;
-                    total += adjustment;
-                    runningTotal += adjustment;
-
-                    // Capture Pay Day amount for greyscale reference
-                    if (parseInt(li.dataset.number) === payDay) {
-                        payDayAmount = Math.abs(adjustment);
-                    }
-                }
-
-                // Add a total span if not present
-                let totalEl = li.querySelector(".item-total");
-                if (!totalEl) {
-                    totalEl = document.createElement("span");
-                    totalEl.className = "item-total";
-                    li.appendChild(totalEl);
-                }
-
-                // Update the item total text
-                totalEl.textContent = Math.abs(runningTotal);
-            });
-
-            // Second pass - set greyscale values with value propagation
-            let lastGreyscale = 0;
-            listItems.forEach(li => {
-                const amountEl = li.querySelector(".entry-amount");
-                const value = parseInt(amountEl.textContent.trim());
-                const dayNumber = parseInt(li.dataset.number);
-
-                // Set greyscale based on specific cases
-                if (dayNumber === payDay) {
-                    // Pay day is always full color
-                    li.style.setProperty('--list-item-greyscale', '0');
-                    lastGreyscale = 0;
-                } else if (!isNaN(value)) {
-                    // If it has a value, calculate greyscale based on running total
-                    if (payDayAmount > 0) {
-                        // Get current running total at this point
-                        const runningAmount = parseInt(li.querySelector(".item-total").textContent.match(/-?\d+/)[0]);
-                        const relativeValue = Math.abs(runningAmount);
-                        // As the value dwindles, increase greyscale (0 = color, 1 = full greyscale)
-                        const greyscale = Math.min(1, 1 - (relativeValue / payDayAmount));
-                        li.style.setProperty('--list-item-greyscale', greyscale.toString());
-                        lastGreyscale = greyscale;
-                    } else {
-                        // Default greyscale if no pay day amount
-                        li.style.setProperty('--list-item-greyscale', '0.5');
-                        lastGreyscale = 0.5;
-                    }
-                } else {
-                    // For empty items, use the greyscale of the last non-empty item
-                    li.style.setProperty('--list-item-greyscale', lastGreyscale.toString());
-                }
-            });
-
-            document.getElementById('totalText').textContent = `Total: ${total}`;
-
-            // Save the updated data
-            saveListData();
-        }
-
-        // Event Listeners
-        settingsButton.addEventListener("click", () => {
-            payDayInput.value = payDay;
-            settingsDialog.showModal();
-        });
-
-        saveSettings.addEventListener("click", () => {
-            let newPayDay = parseInt(payDayInput.value);
-            if (!isNaN(newPayDay) && newPayDay >= 1 && newPayDay <= 31) {
-                payDay = newPayDay;
-                generateList();
-                updateTotal();
-            }
-            settingsDialog.close();
-        });
-
-        closeSettings.addEventListener("click", () => {
-            settingsDialog.close();
-        });
-
-        addFieldButton.addEventListener("click", () => {
-            addEntryField();
-        });
-
-        document.getElementById("okButton").addEventListener("click", (event) => {
-            event.preventDefault();
-
-            if (!currentItem) return;
-
-            const fieldGroups = document.querySelectorAll("#fieldsContainer .entry-field-group");
-            let combinedName = "";
-            let combinedAmount = 0;
-
-            fieldGroups.forEach(fieldGroup => {
-                const nameInput = fieldGroup.querySelector(".entryName");
-                const typeSelect = fieldGroup.querySelector(".entryType");
-                const amountInput = fieldGroup.querySelector(".entryAmount");
-
-                if (!nameInput || !typeSelect || !amountInput) return;
-
-                const name = nameInput.value.trim();
-                const type = typeSelect.value;
-                const amount = parseInt(amountInput.value);
-
-                if (name && !isNaN(amount) && amount > 0) {
-                    combinedName += (combinedName ? ", " : "") + name;
-                    combinedAmount += type === "-" ? -amount : amount;
-                }
-            });
-
-            if (combinedName) {
-                currentItem.querySelector(".entry-name").textContent = combinedName;
-                currentItem.querySelector(".entry-type").textContent = '';
-                currentItem.querySelector(".entry-amount").textContent = (combinedAmount >= 0 ? '+' : '-') + Math.abs(combinedAmount);
-                dialog.close();
-                updateTotal();
-            } else {
-                alert("Please enter at least one valid entry with name and amount.");
-            }
-        });
-
-        closeButton.addEventListener("click", () => {
-            dialog.close();
-        });
-
-        dialog.addEventListener("click", (event) => {
-            if (event.target === dialog) {
-                dialog.close();
-            }
-        });
-
-        // Initial PayDay setup
-        setInitialPayDayButton.addEventListener("click", (event) => {
-            event.preventDefault();
-            let newPayDay = parseInt(initialPayDayInput.value);
-            let newValue = parseInt(initialPayDayValueInput.value);
-            let newName = initialPayDayNameInput.value.trim();
-
-            if (!isNaN(newPayDay) && newPayDay >= 1 && newPayDay <= 31 && !isNaN(newValue) && newValue > 0 && newName) {
-                payDay = newPayDay;
-                generateList();
-
-                // Give the DOM time to update after generateList()
-                setTimeout(() => {
-                    let payDayLi = document.querySelector(`#number-list li[data-number='${payDay}']`);
-                    if (payDayLi) {
-                        payDayLi.querySelector(".entry-name").textContent = newName;
-                        payDayLi.querySelector(".entry-type").textContent = "+";
-                        payDayLi.querySelector(".entry-amount").textContent = newValue;
-                    }
-                    updateTotal();
-                    initialPayDayDialog.close();
-                }, 0);
-            } else {
-                alert("Please enter a valid Pay Day (1-31), a name, and a positive value.");
-            }
-        });
-
-        // Add a Delete button to the entry dialog
-        let deleteEntryButton = document.createElement('button');
-        deleteEntryButton.id = 'deleteEntryButton';
-        deleteEntryButton.innerHTML = '<i class="ri-delete-bin-5-line"></i><span class="visually-hidden">Delete</span>';
-        deleteEntryButton.type = 'button';
-        deleteEntryButton.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--danger-bg').trim() || '#cc3333';
-        deleteEntryButton.style.marginLeft = '0';
-        // Only append to dialog when editing an existing entry
-
-        // Initialize the app
-        window.onload = () => {
-            // Try to load data first
-            if (loadFromLocalStorage()) {
-                // If we have data, just generate the list with saved data
-                generateList();
-            } else {
-                // If no data, show initial setup dialog
-                initialPayDayDialog.showModal();
-            }
-        };
-
-        // Add event listener for deleteEntryButton (only add once)
-        if (!deleteEntryButton._listenerAdded) {
-            deleteEntryButton.addEventListener('click', () => {
-                if (!currentItem) return;
-                const day = parseInt(currentItem.dataset.number);
-                delete budgetData.entries[day];
-                saveToLocalStorage();
-                generateList();
-                dialog.close();
-            });
-            deleteEntryButton._listenerAdded = true;
-        }
-
-        // Add event listener for reset button inside #total
-        const resetButton = document.querySelector('.resetButton');
-        resetButton.addEventListener('click', () => {
-            if (confirm('Are you sure you want to clear all budget data? This cannot be undone.')) {
-                localStorage.removeItem('budgetAppData');
-                location.reload();
-            }
-        });
-    </script>
-    <script>
-        if ("serviceWorker" in navigator) {
-            navigator.serviceWorker.register("/sw.js")
-                .then(() => console.log("Service Worker registered successfully"))
-                .catch((err) => console.error("Service Worker registration failed:", err));
-        }
-    </script>
+  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-appearance" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  </defs></svg>
+  <div class="app-shell">
+    <header class="topbar"><h1>Budget</h1><div class="header-actions"><button class="icon-button" id="appearance-button" type="button" aria-label="Appearance" aria-haspopup="dialog" aria-controls="appearance-dialog"><svg aria-hidden="true"><use href="#i-appearance"/></svg></button><button class="icon-button" id="reset-button" type="button" aria-label="Reset plan" title="Reset plan"><svg><use href="#i-trash"/></svg></button></div></header>
+    <main id="main">
+      <section class="overview" aria-label="Monthly overview">
+        <div class="overview-heading"><p class="balance-label" id="balance-label">Remaining</p><button class="payday-label" id="payday-button" type="button" aria-haspopup="dialog" aria-controls="payday-dialog"><span id="payday-label">Payday</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+        <p class="hero-balance" id="final-balance">€0<span>.00</span></p>
+        <div class="totals"><div><span class="stat-label">Income</span><strong id="income-total">€0.00</strong></div><div><span class="stat-label">Outgoings</span><strong id="outgoings-total">€0.00</strong></div></div>
+      </section>
+      <section class="plan-section" aria-labelledby="plan-heading">
+        <h2 class="visually-hidden" id="plan-heading">Repeating monthly plan</h2>
+        <div class="plan-tools"><button class="text-button" id="today-button">Today <span aria-hidden="true">↓</span></button></div>
+        <div class="list-head" aria-hidden="true"><span>Day</span><span>Items</span><span>Balance</span></div>
+        <ol class="day-list" id="day-list" aria-label="Your repeating monthly plan"></ol>
+      </section>
+    </main>
+    <footer class="bottom-bar"><div class="glass-lens" aria-hidden="true" inert></div><span class="footer-summary"><span id="footer-label">Remaining</span><strong id="footer-balance">€0.00</strong></span><button class="primary add-button" id="add-button"><svg><use href="#i-add"/></svg>Add item</button></footer>
+  </div>
+  <dialog id="setup-dialog" class="sheet" aria-labelledby="setup-title">
+    <form id="setup-form">
+      <div class="sheet-handle" aria-hidden="true"></div><svg class="brand-mark setup-mark" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="setup-loop" x1="30" y1="7" x2="9" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#16866c"/><stop offset=".55" stop-color="#67bca2"/><stop offset="1" stop-color="#bddccd"/></linearGradient></defs><path d="M25.24 7.03A14 14 0 1 1 15.67 6.69" fill="none" stroke="url(#setup-loop)" stroke-width="3.6" stroke-linecap="round"/></svg>
+      <h2 id="setup-title">Setup</h2>
+      <label class="field">Payday<select id="setup-payday" name="payDay" required></select></label>
+      <label class="field">Income name<input id="setup-name" name="name" type="text" placeholder="Salary" maxlength="100" autocomplete="off" required></label>
+      <label class="field">Income <span class="label-note">€</span><input id="setup-amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" required></label>
+      <p class="form-error" id="setup-error" role="alert" hidden></p>
+      <div class="sheet-actions"><button class="primary full-width" type="submit">Save <svg><use href="#i-arrow"/></svg></button></div>
+    </form>
+  </dialog>
+  <dialog id="editor-dialog" class="sheet" aria-labelledby="editor-title">
+    <form id="editor-form">
+      <div class="sheet-handle" aria-hidden="true"></div><header class="sheet-header"><div class="editor-day"><h2 id="editor-title">Edit day</h2><p class="editor-context" id="editor-context"></p></div><button type="button" class="icon-button" id="editor-close" aria-label="Close editor"><svg><use href="#i-close"/></svg></button></header>
+      <label class="field">Day<select id="entry-day" name="day" required></select></label><div id="entry-fields"></div>
+      <button type="button" class="secondary full-width" id="another-item"><svg><use href="#i-add"/></svg>Add item</button><p class="form-error" id="editor-error" role="alert" hidden></p>
+      <div class="discard-prompt" id="discard-prompt" hidden><p>Discard changes?</p><div><button type="button" class="secondary" id="keep-editing">Keep editing</button><button type="button" class="danger-text" id="discard-changes">Discard changes</button></div></div>
+      <div class="sheet-actions editor-actions"><button type="button" class="text-button danger-text" id="clear-day">Clear day</button><button class="primary" type="submit"><svg><use href="#i-check"/></svg>Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="appearance-dialog" class="confirmation" aria-labelledby="appearance-title">
+    <h2 id="appearance-title">Appearance</h2>
+    <div class="appearance-options" role="group" aria-label="Colour mode"><button type="button" class="appearance-choice" id="appearance-light" aria-pressed="false"><span class="theme-swatch swatch-light" aria-hidden="true"></span>Light</button><button type="button" class="appearance-choice" id="appearance-dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Dark</button><button type="button" class="appearance-choice" id="appearance-system" aria-pressed="false"><span class="theme-swatch swatch-system" aria-hidden="true"></span>System</button></div>
+  </dialog>
+  <dialog id="payday-dialog" class="confirmation" aria-labelledby="payday-title">
+    <form id="payday-form">
+      <h2 id="payday-title">Payday</h2>
+      <p>Existing items stay on their dates.</p>
+      <label class="field">Day of month<select id="payday-value" name="payDay" required></select></label>
+      <p class="form-error" id="payday-error" role="alert" hidden></p>
+      <div class="confirm-actions"><button class="secondary" type="button" id="payday-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm-dialog" class="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-description"><form id="confirm-form"><h2 id="confirm-title">Reset plan?</h2><p id="confirm-description"></p><p class="form-error" id="confirm-error" role="alert" hidden></p><div class="confirm-actions"><button class="secondary" type="button" id="confirm-cancel">Cancel</button><button class="primary" id="confirm-proceed" type="submit">Continue</button></div></form></dialog>
+  <dialog id="recovery-dialog" class="confirmation" aria-labelledby="recovery-title"><h2 id="recovery-title">Unable to load plan</h2><p>Existing data is unchanged.</p><p class="form-error" id="recovery-error" role="alert"></p><div class="recovery-actions"><button class="primary" id="recovery-retry">Retry</button><button class="text-button danger-text" id="recovery-reset">Reset plan</button></div></dialog>
+  <div class="toast" id="toast" role="status" hidden><span id="toast-message"></span><button id="undo-button" type="button" hidden>Undo</button></div>
+  <noscript><p class="noscript">Enable JavaScript to use Budget.</p></noscript>
+  <script type="module" src="./app.js"></script>
 </body>
-
-
-
 </html>

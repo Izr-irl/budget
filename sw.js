@@ -1,33 +1,30 @@
-const CACHE_NAME = "budget-app-cache-v1";
-const ASSETS = ["/", "/index.html", "/manifest.json"];
+const CACHE_PREFIX = 'budget-v2-' + encodeURIComponent(self.registration.scope) + '-';
+const CACHE_NAME = CACHE_PREFIX + 'r17';
+const ASSETS = ['./', './index.html', './app.css', './app.js', './budget.js', './names.js', './colors.js', './glass.js', './manifest.json', './icons/icon.svg', './icons/icon-192x192.png', './icons/icon-512x512.png', './icons/apple-touch-icon.png'].map(asset => new URL(asset, self.registration.scope).href);
 
-// Install Service Worker
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS);
-    })
-  );
+self.addEventListener('install', event => {
+  // A partial install never replaces the working offline copy.
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)));
 });
-
-// Activate Service Worker
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      );
-    })
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
-
-// Fetch & Serve Cached Content
-self.addEventListener("fetch", (event) => {
-  event.respondWith(
-    caches.match(event.request).then((response) => {
-      return response || fetch(event.request);
-    })
-  );
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request, { ignoreSearch: true });
+    if (cached) return cached;
+    if (request.mode === 'navigate') {
+      try { return await fetch(request); }
+      catch { return (await cache.match(new URL('./index.html', self.registration.scope).href)) || Response.error(); }
+    }
+    return fetch(request);
+  })());
 });
