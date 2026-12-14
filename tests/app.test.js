@@ -270,13 +270,17 @@ test('negative balances remain signed in both the list and overview', () => {
   assert.match(a.$('day-1').querySelector('.day-balance').textContent, /-.*1,000\.00/);
   assert.equal(a.$('final-balance').classList.contains('negative'), true);
 });
-test('reset needs confirmation, preserves payday, and can be undone', async () => {
+test('reset needs confirmation, prompts for payday, and can be undone', async () => {
   const a = app();
   await a.$('reset-button').click();
   assert.deepEqual(a.saved(), original());
   await submit(a.$('confirm-form'));
   assert.equal(a.saved().payDay, 25);
   assert.deepEqual(a.saved().entries, {});
+  assert.equal(a.$('confirm-dialog').open, false);
+  assert.equal(a.$('payday-dialog').open, true);
+  assert.equal(a.$('payday-value').value, '25');
+  await a.$('payday-cancel').click();
   await a.$('undo-button').click();
   assert.deepEqual(a.saved(), original());
 });
@@ -453,4 +457,60 @@ test('a swipe suppresses its accidental click while the next deliberate tap is a
   await touchSwipe(a.$('keep-editing'),0);
   await sheet.fire('click',{target:a.$('keep-editing'),detail:1,timeStamp:330,preventDefault:()=>{blocked=true;},stopImmediatePropagation:()=>{}});
   assert.equal(blocked,false);
+});
+
+test('a small finger movement on a suggestion does not become a sheet drag or swallow its selection',async()=>{
+  const a=app();
+  await a.$('day-1').querySelector('button').click();
+  const sheet=a.$('editor-dialog'),input=a.$('entry-fields').querySelector('.entry-name');
+  input.value='Net'; await input.fire('input');
+  const popup=a.$('entry-fields').querySelector('.name-suggestions'),option=popup.children[0];
+  assert.equal(option.textContent,'Netflix');
+  assert.equal(await touchSwipe(option,10),false);
+  assert.equal(popup.hidden,false);
+  assert.equal(sheet.classList.contains('is-dragging'),false);
+  let swallowed=false;
+  await sheet.fire('click',{target:option,detail:1,timeStamp:320,preventDefault:()=>{swallowed=true;},stopImmediatePropagation:()=>{}});
+  assert.equal(swallowed,false);
+  await option.click();
+  assert.equal(input.value,'Netflix');
+  assert.equal(popup.hidden,true);
+  assert.equal(sheet.open,true);
+  assert.deepEqual(a.saved(),original());
+});
+test('the suggestion list owns downward gestures even when scrolled to its top',async()=>{
+  const a=app();
+  await a.$('day-1').querySelector('button').click();
+  const input=a.$('entry-fields').querySelector('.entry-name');
+  input.value='a'; await input.fire('input');
+  const popup=a.$('entry-fields').querySelector('.name-suggestions');
+  popup.scrollTop=0; popup.scrollHeight=300; popup.clientHeight=100;
+  assert.equal(await touchSwipe(popup.children[0],130),false);
+  assert.equal(a.$('editor-dialog').open,true);
+  assert.equal(a.$('discard-prompt').hidden,true);
+  assert.equal(popup.hidden,false);
+  assert.equal(input.value,'a');
+  await swipe(popup.children[0],20);
+  assert.equal(popup.hidden,false);
+  assert.equal(a.$('editor-dialog').classList.contains('is-dragging'),false);
+});
+
+test('cancelling reset leaves the plan intact and does not ask for payday',async()=>{
+  const a=app();
+  await a.$('reset-button').click();
+  await a.$('confirm-cancel').click();
+  assert.equal(a.$('confirm-dialog').open,false);
+  assert.equal(a.$('payday-dialog').open,false);
+  assert.deepEqual(a.saved(),original());
+});
+test('the payday prompt after reset saves the chosen day on the empty plan',async()=>{
+  const a=app();
+  await a.$('reset-button').click();
+  await submit(a.$('confirm-form'));
+  a.$('payday-value').value=15;
+  await submit(a.$('payday-form'));
+  assert.equal(a.$('payday-dialog').open,false);
+  assert.equal(a.saved().payDay,15);
+  assert.deepEqual(a.saved().entries,{});
+  assert.equal(a.$('day-list').children[0].id,'day-15');
 });

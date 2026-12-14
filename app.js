@@ -429,6 +429,9 @@ $('discard-changes').addEventListener('click', () => closeSheet('editor-dialog')
   };
   let suppressClickUntil = 0;
   const canPull = target => {
+    // Suggestions own their taps and scrolling, including downward movement at
+    // the top of the popup. Never turn selecting a name into a sheet gesture.
+    if (target.closest?.('.name-suggestions')) return false;
     if ((sheet.scrollTop || 0) > 1) return false;
     for (let node = target; node && node !== sheet; node = node.parentElement) {
       if (node.scrollHeight > node.clientHeight && node.scrollTop > 1) return false;
@@ -591,12 +594,13 @@ $('today-button').addEventListener('click', () => {
   requestAnimationFrame(() => row.classList.add('flash'));
 });
 
-$('payday-button').addEventListener('click', () => {
+function openPayday() {
   if (!plan) return;
   $('payday-value').value = plan.payDay;
   errorAt('payday-error');
   openSheet('payday-dialog');
-});
+}
+$('payday-button').addEventListener('click', openPayday);
 $('payday-cancel').addEventListener('click', () => closeSheet('payday-dialog'));
 $('payday-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -645,10 +649,11 @@ $('confirm-form').addEventListener('submit', event => {
 
 $('reset-button').addEventListener('click', () => {
   if (!plan) return;
-  confirmAction('Reset plan?', 'Clears all items. Keeps payday.', 'Reset plan', () => {
+  confirmAction('Reset plan?', 'Clears all items. Choose payday next.', 'Reset plan', () => {
     const previous = clone(plan);
     commit({ version: 2, payDay: plan.payDay, entries: {} }, { recovery: true });
     toast('Plan reset', previous);
+    openPayday();
   });
 });
 $('recovery-reset').addEventListener('click', () => confirmAction('New plan?', 'Replaces the current plan. Existing data will be kept as a recovery copy.', 'Continue', () => {
