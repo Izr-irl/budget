@@ -1,7 +1,6 @@
 import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
 import { NAME_SUGGESTIONS, suggestNames } from './names.js';
 import { balanceColors } from './colors.js';
-import { initializeFooterGlass } from './glass.js';
 
 const $ = id => document.getElementById(id);
 const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
@@ -400,7 +399,7 @@ $('editor-dialog').addEventListener('cancel', event => { event.preventDefault();
 $('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; $('entry-fields').querySelector('input')?.focus(); });
 $('discard-changes').addEventListener('click', () => closeSheet('editor-dialog'));
 
-// Drag only the handle/header, leaving form fields and sheet scrolling alone.
+// Pull down anywhere in the sheet. Native scrolling wins until the sheet is at its top.
 {
   const sheet = $('editor-dialog');
   let drag = null;
@@ -428,41 +427,100 @@ $('discard-changes').addEventListener('click', () => closeSheet('editor-dialog')
     resetDrag();
     dismissAnimation.finished.then(() => closeSheet('editor-dialog', false)).catch(() => {});
   };
-  for (const surface of [sheet.querySelector('.sheet-handle'), sheet.querySelector('.sheet-header')]) {
-    surface.addEventListener('pointerdown', event => {
-      if (event.isPrimary === false || event.button !== 0 || dismissAnimation || event.target.closest('button, input, select, textarea, a')) return;
+  let suppressClickUntil = 0;
+  const canPull = target => {
+    if ((sheet.scrollTop || 0) > 1) return false;
+    for (let node = target; node && node !== sheet; node = node.parentElement) {
+      if (node.scrollHeight > node.clientHeight && node.scrollTop > 1) return false;
+    }
+    return true;
+  };
+  const begin = (point, event, kind) => {
+    suppressClickUntil = 0;
+    if (!sheet.open || dismissAnimation || !canPull(event.target)) return;
+    // Ignore the dialog backdrop, whose events also target the dialog element.
+    if (event.target === sheet && sheet.getBoundingClientRect) {
+      const rect = sheet.getBoundingClientRect();
+      if (point.clientX < rect.left || point.clientX > rect.right || point.clientY < rect.top || point.clientY > rect.bottom) return;
+    }
+    drag = { id: point.identifier ?? point.pointerId, kind, startX: point.clientX,
+      startY: point.clientY, lastY: point.clientY, lastTime: event.timeStamp,
+      distance: 0, velocity: 0, active: false };
+  };
+  const move = (point, event) => {
+    if (!drag) return;
+    const down = point.clientY - drag.startY;
+    const across = Math.abs(point.clientX - drag.startX);
+    if (!drag.active) {
+      if (Math.max(across, Math.abs(down)) < 6) return;
+      if (down <= 0 || across > down || !canPull(event.target) || event.cancelable === false) {
+        resetDrag(); return;
+      }
+      drag.active = true;
       sheet._entryAnimation?.cancel();
-      drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY, lastTime: event.timeStamp, distance: 0, velocity: 0 };
-      surface.setPointerCapture?.(event.pointerId);
-    });
-    surface.addEventListener('pointermove', event => {
-      if (!drag || event.pointerId !== drag.id) return;
-      const down = event.clientY - drag.startY;
-      if (!drag.distance && Math.abs(event.clientX - drag.startX) > Math.max(12, Math.abs(down))) {
-        resetDrag();
-        return;
-      }
-      drag.velocity = (event.clientY - drag.lastY) / Math.max(1, event.timeStamp - drag.lastTime);
-      drag.lastY = event.clientY;
-      drag.lastTime = event.timeStamp;
-      drag.distance = Math.max(0, down);
-      if (drag.distance > 0) {
-        sheet.classList.add('is-dragging');
-        sheet.style.setProperty('--sheet-drag-y', `${drag.distance}px`);
-        event.preventDefault();
-      }
-    });
-    surface.addEventListener('pointerup', event => {
-      if (!drag || event.pointerId !== drag.id) return;
-      const { distance } = drag;
-      const velocity = event.timeStamp - drag.lastTime <= 100 ? drag.velocity : 0;
-      surface.releasePointerCapture?.(event.pointerId);
-      if (distance >= 100 || (distance >= 40 && velocity > .65)) dismiss(distance);
-      else resetDrag();
-    });
-    surface.addEventListener('pointercancel', resetDrag);
-    surface.addEventListener('lostpointercapture', resetDrag);
-  }
+      activeNameAutocomplete?.close();
+      if (document.activeElement?.closest?.('dialog') === sheet) document.activeElement.blur?.();
+      if (drag.kind === 'pointer') sheet.setPointerCapture?.(drag.id);
+    }
+    event.preventDefault();
+    drag.velocity = (point.clientY - drag.lastY) / Math.max(1, event.timeStamp - drag.lastTime);
+    drag.lastY = point.clientY; drag.lastTime = event.timeStamp;
+    drag.distance = Math.max(0, down);
+    sheet.classList.add('is-dragging');
+    sheet.style.setProperty('--sheet-drag-y', drag.distance + 'px');
+  };
+  const end = event => {
+    if (!drag) return;
+    const { distance, active, id, kind } = drag;
+    const velocity = event.timeStamp - drag.lastTime <= 100 ? drag.velocity : 0;
+    if (active) {
+      event.preventDefault();
+      // A completed swipe must not become a Save, Clear, or radio-button click.
+      // A fresh pointer/touch start clears this, so the next deliberate tap works.
+      suppressClickUntil = event.timeStamp + 500;
+    }
+    if (active && (distance >= 100 || (distance >= 40 && velocity > .65))) dismiss(distance);
+    else resetDrag();
+    if (kind === 'pointer') sheet.releasePointerCapture?.(id);
+  };
+  sheet.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch') return;
+    suppressClickUntil = 0;
+    if (event.isPrimary === false || event.button !== 0 || event.target.closest('button, input, select, textarea, a')) return;
+    begin(event, event, 'pointer');
+  });
+  sheet.addEventListener('pointermove', event => {
+    if (drag?.kind === 'pointer' && event.pointerId === drag.id) move(event, event);
+  });
+  sheet.addEventListener('pointerup', event => {
+    if (drag?.kind === 'pointer' && event.pointerId === drag.id) end(event);
+  });
+  sheet.addEventListener('pointercancel', () => { if (drag?.kind === 'pointer') resetDrag(); });
+  sheet.addEventListener('lostpointercapture', () => { if (drag?.kind === 'pointer') resetDrag(); });
+  // Non-passive touchmove lets iPhone Safari yield a downward pull to the sheet,
+  // while upward gestures, horizontal text selection and ordinary taps stay native.
+  sheet.addEventListener('touchstart', event => {
+    suppressClickUntil = 0;
+    resetDrag();
+    if (event.touches.length === 1) begin(event.touches[0], event, 'touch');
+  }, { passive: true });
+  sheet.addEventListener('touchmove', event => {
+    if (drag?.kind !== 'touch') return;
+    if (event.touches.length !== 1) { resetDrag(); return; }
+    const point = event.touches[0];
+    if (point.identifier === drag.id) move(point, event);
+  }, { passive: false });
+  sheet.addEventListener('touchend', event => {
+    if (drag?.kind !== 'touch') return;
+    if ([...event.changedTouches].some(point => point.identifier === drag.id)) end(event);
+  }, { passive: false });
+  sheet.addEventListener('touchcancel', () => { if (drag?.kind === 'touch') resetDrag(); });
+  sheet.addEventListener('click', event => {
+    if (event.detail !== 0 && event.timeStamp <= suppressClickUntil) {
+      suppressClickUntil = 0;
+      event.preventDefault(); event.stopImmediatePropagation();
+    }
+  }, true);
   sheet.addEventListener('close', () => {
     sheet._entryAnimation?.cancel();
     document.querySelectorAll('.is-editing').forEach(row => row.classList.remove('is-editing'));
@@ -659,5 +717,3 @@ try {
   else { $('setup-payday').value = 25; openSheet('setup-dialog'); }
 } catch { showRecovery('Storage unavailable or saved data invalid. Retry or reset.'); }
 prepareOffline();
-
-initializeFooterGlass(document.querySelector('.bottom-bar'), $('day-list'));

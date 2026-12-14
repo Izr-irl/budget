@@ -4,6 +4,9 @@
   font-synthesis: none;
   color-scheme: light;
   --page: #f6faf8;
+  --page-mesh: radial-gradient(ellipse 75% 65% at 0% 0%, rgba(48, 188, 160, .13), transparent 70%),
+    radial-gradient(ellipse 70% 60% at 100% 30%, rgba(116, 164, 188, .09), transparent 72%),
+    radial-gradient(ellipse 85% 70% at 40% 100%, rgba(212, 194, 153, .08), transparent 70%);
   --surface: #fff;
   --ink: #17372f;
   --muted: #577269;
@@ -34,6 +37,9 @@
   :root[data-theme="dark"] {
     color-scheme: dark;
     --page: #0f1916;
+    --page-mesh: radial-gradient(ellipse 75% 65% at 0% 0%, rgba(40, 145, 116, .14), transparent 70%),
+      radial-gradient(ellipse 70% 60% at 100% 30%, rgba(72, 113, 141, .09), transparent 72%),
+      radial-gradient(ellipse 85% 70% at 40% 100%, rgba(111, 130, 89, .06), transparent 70%);
     --surface: #192822;
     --ink: #e7f5ee;
     --muted: #a2bdb1;
@@ -61,6 +67,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; -webkit-tap-highlight-color: transparent; }
+/* A quiet, fixed mesh adds depth without an image, animation, or blur pass. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--page-mesh); }
 button, input, select { font: inherit; }
 button { border: 0; cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: .5; cursor: default; }
@@ -136,16 +144,10 @@ h3 { font-size: 1rem; font-weight: 600; }
     inset 0 1px 1px rgba(255, 255, 255, .55), inset 0 -1px 1px rgba(0, 0, 0, .12);
   z-index: 5;
 }
-.glass-lens { position: absolute; inset: 0; overflow: hidden; border-radius: inherit;
+.footer-backdrop { position: absolute; inset: 0; overflow: hidden; border-radius: inherit;
   pointer-events: none; background: var(--glass-fallback); z-index: 0; }
-.glass-definitions { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
-.glass-refraction { display: none; position: absolute; inset: -16px; overflow: hidden;
-  background: var(--page); pointer-events: none; }
-.glass-sample { position: absolute; top: 0; left: 0; margin: 0; pointer-events: none; user-select: none; }
-.bottom-bar[data-glass="refractive"] .glass-refraction { display: block; }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  .glass-lens { background: var(--glass); -webkit-backdrop-filter: blur(5px) saturate(115%); backdrop-filter: blur(5px) saturate(115%); }
-  .bottom-bar[data-glass="refractive"] .glass-lens { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .footer-backdrop { background: var(--glass); -webkit-backdrop-filter: blur(12px) saturate(135%); backdrop-filter: blur(12px) saturate(135%); }
 }
 .bottom-bar::before, .bottom-bar::after { content: ""; position: absolute; inset: 0;
   border-radius: inherit; pointer-events: none; }
@@ -184,8 +186,8 @@ dialog::backdrop { background: var(--backdrop); -webkit-backdrop-filter: blur(6p
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 26px; }
 .sheet-header .icon-button { background: var(--control); }
 #editor-dialog { transform: translateY(var(--sheet-drag-y, 0px)); transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
-#editor-dialog.is-dragging { transition: none; will-change: transform; }
-#editor-dialog .sheet-handle, #editor-dialog .sheet-header { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+#editor-dialog.is-dragging { transition: none; will-change: transform; user-select: none; -webkit-user-select: none; }
+#editor-dialog .sheet-handle, #editor-dialog .sheet-header { user-select: none; -webkit-user-select: none; cursor: grab; }
 #editor-dialog.is-dragging .sheet-handle, #editor-dialog.is-dragging .sheet-header { cursor: grabbing; }
 #editor-dialog .sheet-handle { position: relative; }
 #editor-dialog .sheet-handle::before { content: ""; position: absolute; inset: -12px -40px -28px; }
@@ -263,14 +265,15 @@ body.modal-open { overflow: hidden; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .bottom-bar { background: var(--surface); }
-  .bottom-bar .glass-lens { display: none; }
+  .bottom-bar .footer-backdrop { display: none; }
   .bottom-bar::before, .bottom-bar::after { display: none; }
   dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
+  body::before { display: none; }
   :root { --muted: var(--ink); --secondary: var(--ink); --month-line: var(--line); }
   .bottom-bar { background: var(--surface); }
-  .bottom-bar .glass-lens { display: none; }
+  .bottom-bar .footer-backdrop { display: none; }
   .bottom-bar::before, .bottom-bar::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

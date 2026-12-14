@@ -19,9 +19,8 @@ On an iPhone, use the existing HTTPS address and Add to Home Screen. After the f
 - An unboxed balance overview and a continuous fading month, with larger item names, quieter empty days, and a precise marker for today.
 - Complete light/dark palettes that follow the device setting, with contrast checked along the full Display P3 list ramp and clipped sRGB fallback.
 - A fading loop mark and matching home-screen icon.
-- Simplified bottom-sheet forms with prominent amounts, restrained transitions, swipe dismissal, decimal keyboards and safe-area spacing.
-- A liquid-glass footer with a rounded lens, edge refraction, and restrained specular highlights. A hidden, inert copy of the list stays aligned on scroll and is refracted through a regular SVG filter, including the Safari rendering path. Lens maps are generated only on resize; frames are requested only when the scene changes. Reduced transparency and increased contrast use an opaque footer.
-- The footer implementation is local and dependency-free. Approach references: [DOM scene refraction](https://github.com/cocolayuan/liquid-glass), [CSS/SVG glass layers](https://github.com/nordify/css-liquid-glass), and [WebKit backdrop filter limitations](https://bugs.webkit.org/show_bug.cgi?id=245510). Actual iPhone Safari appearance and scroll smoothness still need device review.
+- Simplified bottom-sheet forms with prominent amounts, restrained transitions, swipe dismissal from anywhere in the sheet (after scrolling to its top), decimal keyboards and safe-area spacing.
+- A translucent footer with native CSS background blur, a rounded capsule, and restrained edge highlights. Reduced transparency and increased contrast use an opaque footer.
 - Multiple income/outgoing items remain individually editable on each day.
 - Name autocomplete suggests the agreed recurring items and names already saved in the plan, with restrained typo matching and keyboard support.
 - Accurate cents, signed negative balances, and correct editing of migrated outgoing amounts.
@@ -53,7 +52,6 @@ app.js
 budget.js
 names.js
 colors.js
-glass.js
 sw.js
 manifest.json
 icons/icon.svg
@@ -85,6 +83,6 @@ On this restricted Windows workspace Node requires `--preserve-symlinks --preser
 node --preserve-symlinks --preserve-symlinks-main --test tests/*.test.js
 ```
 
-Before publishing, review on an iPhone: setup, long names and large amounts, the keyboard and bottom-sheet scrolling, safe areas, Add to Home Screen, background/resume across midnight, reset confirmation and Undo, and reopening offline. The browser preview has been checked in light and dark modes, including the phone-size layout and refractive footer alignment while scrolling. Installation, offline reopening, and rendering/performance on an actual iPhone remain unverified.
+Before publishing, review on an iPhone: setup, long names and large amounts, the keyboard and bottom-sheet scrolling, safe areas, Add to Home Screen, background/resume across midnight, reset confirmation and Undo, and reopening offline. The browser preview has been checked in light and dark modes, including the phone-size layout and blurred footer while scrolling. Installation, offline reopening, and rendering/performance on an actual iPhone remain unverified.
 
 `3.html` is the unchanged historical prototype and is not part of v2 or its offline cache.

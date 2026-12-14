@@ -6,7 +6,6 @@ import vm from 'node:vm';
 import * as budget from '../budget.js';
 import * as names from '../names.js';
 import * as colors from '../colors.js';
-import * as glass from '../glass.js';
 import { Element, createDocument } from './dom-fixture.js';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -19,7 +18,7 @@ function app(initial = original(), raw = false, initialLegacy = null, runtime = 
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
   const document = createDocument(html);
   const window = new Element('window');
-  const context = { ...budget, ...names, ...colors, ...glass, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
+  const context = { ...budget, ...names, ...colors, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
   vm.runInNewContext(script, context);
   return {document, storage, window, $:id=>document.getElementById(id), saved:()=>JSON.parse(storage.getItem(budget.DATA_KEY))};
 }
@@ -174,10 +173,11 @@ test('closing a dirty editor asks before discarding and keeps the saved plan unc
   assert.deepEqual(a.saved(), original());
 });
 async function swipe(surface, distance, duration = 300, extra = {}) {
-  const pointer = { pointerId: 1, button: 0, isPrimary: true, clientX: 100, clientY: 100, timeStamp: 0, ...extra };
-  await surface.fire('pointerdown', pointer);
-  await surface.fire('pointermove', { ...pointer, clientY: 100 + distance, timeStamp: duration });
-  await surface.fire('pointerup', { ...pointer, clientY: 100 + distance, timeStamp: duration + 10 });
+  const receiver = surface.closest('dialog') || surface;
+  const pointer = { target: surface, pointerId: 1, button: 0, isPrimary: true, clientX: 100, clientY: 100, timeStamp: 0, ...extra };
+  await receiver.fire('pointerdown', pointer);
+  await receiver.fire('pointermove', { ...pointer, clientY: 100 + distance, timeStamp: duration });
+  await receiver.fire('pointerup', { ...pointer, clientY: 100 + distance, timeStamp: duration + 10 });
 }
 test('a downward drag dismisses a clean editor without changing its saved plan', async () => {
   const a = app();
@@ -215,10 +215,11 @@ test('upward drags and cancelled gestures leave the editor open', async () => {
   const handle = a.$('editor-dialog').querySelector('.sheet-handle');
   await swipe(handle, -130);
   assert.equal(a.$('editor-dialog').open, true);
-  await handle.fire('pointerdown', {pointerId:1,button:0,clientX:100,clientY:100,timeStamp:0});
-  await handle.fire('pointermove', {pointerId:1,clientX:100,clientY:250,timeStamp:300});
-  await handle.fire('pointercancel');
-  await handle.fire('pointerup', {pointerId:1,clientX:100,clientY:250,timeStamp:310});
+  const sheet = a.$('editor-dialog');
+  await sheet.fire('pointerdown', {target:handle,pointerId:1,button:0,clientX:100,clientY:100,timeStamp:0});
+  await sheet.fire('pointermove', {target:handle,pointerId:1,clientX:100,clientY:250,timeStamp:300});
+  await sheet.fire('pointercancel');
+  await sheet.fire('pointerup', {target:handle,pointerId:1,clientX:100,clientY:250,timeStamp:310});
   assert.equal(a.$('editor-dialog').open, true);
 });
 test('a gesture starting on the close button is not treated as a sheet drag', async () => {
@@ -365,4 +366,91 @@ test('the editor carries its day balance and previews draft amounts without savi
   assert.match(a.$('editor-context').textContent, /3,000.00.*2,500.00/);
   assert.deepEqual(a.saved(), original());
   assert.equal(a.$('editor-dialog').style.getPropertyValue('--editor-ribbon-light'), a.$('day-1').querySelector('button').style.getPropertyValue('--day-bg-light'));
+});
+
+async function touchSwipe(surface, distance, { across = 0, cancel = false, cancelable = true } = {}) {
+  const sheet = surface.closest('dialog');
+  const point = { identifier: 1, clientX: 100, clientY: 100 };
+  let prevented = false;
+  const event = {target:surface, cancelable, preventDefault:()=>{prevented=true;}};
+  await sheet.fire('touchstart', {...event,touches:[point],timeStamp:0});
+  const moved = {...point,clientX:100+across,clientY:100+distance};
+  await sheet.fire('touchmove', {...event,touches:[moved],timeStamp:300});
+  if (cancel) await sheet.fire('touchcancel');
+  await sheet.fire('touchend', {...event,touches:[],changedTouches:[moved],timeStamp:310});
+  return prevented;
+}
+test('pulls from the middle and bottom of the sheet dismiss without changing the plan',async()=>{
+  for(const area of ['entry-fields','editor-form']) {
+    const a=app();
+    await a.$('day-1').querySelector('button').click();
+    assert.equal(await touchSwipe(a.$(area),130),true);
+    assert.equal(a.$('editor-dialog').open,false);
+    assert.deepEqual(a.saved(),original());
+  }
+});
+test('touch swipes may start over text fields or action buttons while ordinary taps stay native',async()=>{
+  for(const target of ['field','save','toggle']) {
+    const a=app();
+    await a.$('day-1').querySelector('button').click();
+    const surface=target==='field'?a.$('entry-fields').querySelector('.entry-name'):target==='save'?a.$('editor-form').querySelector('button[type="submit"]'):a.$('entry-fields').querySelector('.type-toggle');
+    assert.equal(await touchSwipe(surface,0),false);
+    assert.equal(a.$('editor-dialog').open,true);
+    await touchSwipe(surface,130);
+    assert.equal(a.$('editor-dialog').open,false);
+    assert.deepEqual(a.saved(),original());
+  }
+});
+test('scrolling a long sheet takes priority, and a fresh pull at its top dismisses',async()=>{
+  const a=app();
+  await a.$('day-1').querySelector('button').click();
+  const sheet=a.$('editor-dialog');
+  sheet.scrollTop=80;
+  assert.equal(await touchSwipe(a.$('entry-fields'),130),false);
+  assert.equal(sheet.open,true);
+  sheet.scrollTop=0;
+  await touchSwipe(a.$('entry-fields'),130);
+  assert.equal(sheet.open,false);
+});
+test('scrollable autocomplete, upward and horizontal swipes, pinches, and cancelled touches do not dismiss',async()=>{
+  const a=app();
+  await a.$('day-1').querySelector('button').click();
+  const sheet=a.$('editor-dialog'),field=a.$('entry-fields');
+  const popup=field.querySelector('.name-suggestions');
+  popup.scrollHeight=400; popup.clientHeight=100; popup.scrollTop=50;
+  assert.equal(await touchSwipe(popup,130),false);
+  assert.equal(await touchSwipe(field,-130),false);
+  assert.equal(await touchSwipe(field,20,{across:150}),false);
+  await touchSwipe(field,130,{cancel:true});
+  assert.equal(sheet.open,true);
+  await sheet.fire('touchstart',{target:field,touches:[{identifier:1,clientX:100,clientY:100}],timeStamp:0});
+  await sheet.fire('touchmove',{target:field,touches:[{identifier:1,clientX:100,clientY:250},{identifier:2,clientX:150,clientY:250}],timeStamp:300});
+  await sheet.fire('touchend',{target:field,touches:[],changedTouches:[{identifier:1}],timeStamp:310});
+  assert.equal(sheet.open,true);
+  assert.equal(sheet.style.getPropertyValue('--sheet-drag-y'),'0px');
+});
+test('pulling over a dirty field preserves the draft and asks before discarding',async()=>{
+  const a=app();
+  await a.$('day-1').querySelector('button').click();
+  const field=a.$('entry-fields').querySelector('.entry-name');
+  field.value='Draft';
+  await touchSwipe(field,130);
+  assert.equal(a.$('editor-dialog').open,true);
+  assert.equal(a.$('discard-prompt').hidden,false);
+  assert.equal(field.value,'Draft');
+  assert.deepEqual(a.saved(),original());
+});
+test('a swipe suppresses its accidental click while the next deliberate tap is allowed',async()=>{
+  const a=app();
+  await a.$('day-1').querySelector('button').click();
+  const sheet=a.$('editor-dialog'),field=a.$('entry-fields').querySelector('.entry-name');
+  field.value='Draft';
+  await touchSwipe(field,130);
+  let blocked=false;
+  await sheet.fire('click',{target:field,detail:1,timeStamp:320,preventDefault:()=>{blocked=true;},stopImmediatePropagation:()=>{}});
+  assert.equal(blocked,true);
+  blocked=false;
+  await touchSwipe(a.$('keep-editing'),0);
+  await sheet.fire('click',{target:a.$('keep-editing'),detail:1,timeStamp:330,preventDefault:()=>{blocked=true;},stopImmediatePropagation:()=>{}});
+  assert.equal(blocked,false);
 });
