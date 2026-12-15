@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
 import * as budget from '../budget.js';
 import * as names from '../names.js';
-import * as colors from '../colors.js';
 import { Element, createDocument } from './dom-fixture.js';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -18,11 +17,44 @@ function app(initial = original(), raw = false, initialLegacy = null, runtime = 
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
   const document = createDocument(html);
   const window = new Element('window');
-  const context = { ...budget, ...names, ...colors, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
+  const context = { ...budget, ...names, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
   vm.runInNewContext(script, context);
   return {document, storage, window, $:id=>document.getElementById(id), saved:()=>JSON.parse(storage.getItem(budget.DATA_KEY))};
 }
 const submit = node => node.fire('submit');
+
+test('a coin swipe spins in the gesture direction and ignores taps, cancelled swipes and reduced motion', async () => {
+  const reducedMotion = { matches: false };
+  const a = app(original(), false, null, { matchMedia: () => reducedMotion });
+  const coin = a.$('overview-coin');
+  const spins = [];
+  coin.setPointerCapture = () => {};
+  a.$('coin-flick').animate = (frames, options) => spins.push({ end: frames[1].transform, ...options });
+
+  const start = { pointerId: 1, isPrimary: true, button: 0, clientX: 100, clientY: 100, timeStamp: 0 };
+  const release = async (clientX, clientY, timeStamp) => coin.fire('pointerup', { ...start, clientX, clientY, timeStamp });
+  await coin.fire('pointerdown', start);
+  await release(180, 100, 50);
+  await coin.fire('pointerdown', start);
+  await release(20, 100, 120);
+  await coin.fire('pointerdown', start);
+  await release(100, 180, 120);
+
+  await coin.fire('pointerdown', start);
+  await release(103, 102, 90);
+  await coin.fire('pointerdown', start);
+  await coin.fire('pointercancel', start);
+  await release(180, 100, 50);
+  reducedMotion.matches = true;
+  await coin.fire('pointerdown', start);
+  await release(180, 100, 50);
+
+  assert.deepEqual(spins.map(spin => spin.end), [
+    'rotate3d(0, 1, 0, 720deg)', 'rotate3d(0, -1, 0, 360deg)', 'rotate3d(-1, 0, 0, 360deg)'
+  ]);
+  assert.ok(spins[0].duration > spins[1].duration);
+  assert.equal(spins[0].composite, 'add');
+});
 
 test('existing plan opens directly, with all days and decimal amounts', () => {
   const a = app();
@@ -30,6 +62,8 @@ test('existing plan opens directly, with all days and decimal amounts', () => {
   assert.equal(a.$('day-list').children.length, 31);
   assert.match(a.$('final-balance').textContent, /1,999\.75/);
   assert.match(a.$('day-1').textContent, /1,000\.25/);
+  assert.equal(a.$('day-25').querySelector('button').style.getPropertyValue('--balance-strength'), '1');
+  assert.equal(Number(a.$('day-1').querySelector('button').style.getPropertyValue('--balance-strength')), 199975 / 300000);
 });
 test('first use creates a persistent plan from setup', async () => {
   const a = app(null);
@@ -358,10 +392,14 @@ test('deployed installs still register the offline service worker', () => {
   assert.deepEqual(registrations, ['./sw.js']);
 });
 
-test('the footer settings menu opens, dismisses, and jumps to today', async () => {
+test('the footer settings menu opens and dismisses, and Today is a separate button', async () => {
   const a = app();
   const cog = a.$('settings-button');
   const menu = a.$('settings-menu');
+  const todayButton = a.$('today-button');
+  const footerButtons = a.$('footer-tools').children.filter(child => child.tagName === 'button');
+  assert.deepEqual(footerButtons.map(button => button.id), ['today-button', 'settings-button']);
+  assert.equal(menu.querySelector('#today-button'), null);
   assert.equal(menu.hidden, true);
   await cog.click();
   assert.equal(menu.hidden, false);
@@ -376,7 +414,7 @@ test('the footer settings menu opens, dismisses, and jumps to today', async () =
   const today = a.$(`day-${new Date().getDate()}`);
   let scrolled = false;
   today.scrollIntoView = () => { scrolled = true; };
-  await a.$('today-button').click();
+  await todayButton.click();
   assert.equal(menu.hidden, true);
   assert.equal(cog.attributes['aria-expanded'], 'false');
   assert.equal(scrolled, true);
@@ -576,4 +614,28 @@ test('the payday prompt after reset saves the chosen day on the empty plan',asyn
   assert.equal(a.saved().payDay,15);
   assert.deepEqual(a.saved().entries,{});
   assert.equal(a.$('day-list').children[0].id,'day-15');
+});
+
+test('payday saves optional positive income on the chosen day and Undo restores the original plan', async () => {
+  for (const day of [15, 25]) {
+    const a = app();
+    await a.$('reset-button').click();
+    await submit(a.$('confirm-form'));
+    a.$('payday-value').value = day;
+    a.$('payday-amount').value = '0';
+    await submit(a.$('payday-form'));
+    assert.equal(a.$('payday-dialog').open, true);
+    assert.match(a.$('payday-error').textContent, /greater than zero/);
+    assert.deepEqual(a.saved().entries, {});
+    assert.equal(a.saved().payDay, 25);
+
+    a.$('payday-amount').value = '1234,56';
+    await submit(a.$('payday-form'));
+    assert.equal(a.$('payday-dialog').open, false);
+    assert.equal(a.saved().payDay, day);
+    assert.equal(a.saved().entries[day][0].name, 'Pay');
+    assert.equal(a.saved().entries[day][0].cents, 123456);
+    await a.$('undo-button').click();
+    assert.deepEqual(a.saved(), original());
+  }
 });

@@ -49,7 +49,6 @@ app.css
 app.js
 budget.js
 names.js
-colors.js
 sw.js
 manifest.json
 icons/icon.svg

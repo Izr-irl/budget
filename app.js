@@ -1,8 +1,59 @@
 import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
 import { NAME_SUGGESTIONS, suggestNames } from './names.js';
-import { balanceColors } from './colors.js';
 
 const $ = id => document.getElementById(id);
+
+const coinRotor = $('coin-rotor');
+const coinFacets = 32;
+for (let index = 0; index < coinFacets; index++) {
+  const facet = document.createElement('span');
+  facet.className = 'coin-facet';
+  facet.style.setProperty('--facet-angle', `${index * 360 / coinFacets}deg`);
+  coinRotor.append(facet);
+}
+
+const coin = $('overview-coin');
+const coinFlick = $('coin-flick');
+const coinReduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let coinSwipe = null;
+
+coin.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0 || coinReduceMotion.matches || !coinFlick.animate) return;
+  coinSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+  coin.setPointerCapture(event.pointerId);
+});
+
+coin.addEventListener('pointerup', event => {
+  if (coinSwipe?.id !== event.pointerId) return;
+  const { x, y, time } = coinSwipe;
+  coinSwipe = null;
+  if (coinReduceMotion.matches) return;
+  const dx = event.clientX - x;
+  const dy = event.clientY - y;
+  const distance = Math.hypot(dx, dy);
+  if (distance < 14) return;
+
+  const speed = distance / Math.max(1, event.timeStamp - time);
+  const turns = speed > 0.9 ? 2 : 1;
+  // Rotate around the axis perpendicular to the swipe. Whole turns settle back to the base pose.
+  const axis = `${-dy / distance}, ${dx / distance}, 0`;
+  coinFlick.animate([
+    { transform: `rotate3d(${axis}, 0deg)` },
+    { transform: `rotate3d(${axis}, ${360 * turns}deg)` }
+  ], { duration: 820 + 300 * turns, easing: 'cubic-bezier(.15, .55, .3, 1)', composite: 'add' });
+});
+
+for (const eventName of ['pointercancel', 'lostpointercapture']) {
+  coin.addEventListener(eventName, event => {
+    if (coinSwipe?.id === event.pointerId) coinSwipe = null;
+  });
+}
+coinReduceMotion.addEventListener?.('change', () => {
+  if (!coinReduceMotion.matches) return;
+  coinSwipe = null;
+  coinFlick.getAnimations().forEach(animation => animation.cancel());
+});
+
 const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
 const money = cents => currency.format(cents / 100);
 const signedMoney = cents => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`;
@@ -18,6 +69,7 @@ let editorStale = false;
 let undoPlan = null;
 let toastTimer;
 let confirmationAction;
+let resetBeforePayday = null;
 let lastToday = new Date().getDate();
 let activeNameAutocomplete = null;
 let editorStartBalance = 0;
@@ -184,12 +236,7 @@ function render() {
     const button = document.createElement('button');
     button.className = 'day-row';
     button.type = 'button';
-    // Fade the teal into grey as the balance falls; blank days inherit their balance.
-    const colors = balanceColors(row.strength);
-    button.style.setProperty('--day-bg-light', colors.light);
-    button.style.setProperty('--day-bg-dark', colors.dark);
-    button.style.setProperty('--day-rgb-light', colors.lightRgb);
-    button.style.setProperty('--day-rgb-dark', colors.darkRgb);
+    button.style.setProperty('--balance-strength', String(row.strength));
     button.innerHTML = '<span class="day-date"></span><span class="day-description"><span class="day-name"></span><span class="day-detail"></span></span><span class="day-balance"></span>';
     const date = button.querySelector('.day-date');
     date.append(document.createTextNode(String(row.day)));
@@ -653,7 +700,7 @@ $('undo-button').addEventListener('click', () => {
 
 $('today-button').addEventListener('click', () => {
   const row = $(`day-${new Date().getDate()}`);
-  closeSettings(!row);
+  closeSettings();
   if (!row) return;
   row.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   row.querySelector('button').focus({ preventScroll: true });
@@ -661,22 +708,40 @@ $('today-button').addEventListener('click', () => {
   requestAnimationFrame(() => row.classList.add('flash'));
 });
 
-function openPayday() {
-  if (!plan) return;
+function openPayday(previous) {
+  resetBeforePayday = previous;
   $('payday-value').value = plan.payDay;
+  $('payday-amount').value = '';
   errorAt('payday-error');
   openSheet('payday-dialog');
 }
 $('payday-cancel').addEventListener('click', () => closeSheet('payday-dialog'));
+$('payday-dialog').addEventListener('close', () => {
+  if (resetBeforePayday) toast('Plan reset', resetBeforePayday);
+  resetBeforePayday = null;
+});
 $('payday-form').addEventListener('submit', event => {
   event.preventDefault();
+  const amount = $('payday-amount');
+  const rawAmount = amount.value.trim();
+  let pay;
+  if (rawAmount) {
+    try {
+      const cents = moneyToCents(rawAmount);
+      if (cents <= 0) throw new Error('Enter a pay amount greater than zero.');
+      pay = { id: newId(), name: 'Pay', cents };
+    } catch (error) {
+      errorAt('payday-error', error.message);
+      amount.focus();
+      return;
+    }
+  }
   try {
     const payDay = Number($('payday-value').value);
-    if (payDay === plan.payDay) { closeSheet('payday-dialog'); return; }
-    const previous = clone(plan);
-    commit({ ...clone(plan), payDay });
+    const next = { ...plan, payDay };
+    if (pay) commit(updateDay(next, payDay, [pay], true));
+    else if (payDay !== plan.payDay) commit(next);
     closeSheet('payday-dialog');
-    toast('Payday saved', previous);
   } catch (error) { errorAt('payday-error', error.message); }
 });
 
@@ -720,8 +785,7 @@ $('reset-button').addEventListener('click', () => {
     const previous = clone(plan);
     commit({ version: 2, payDay: plan.payDay, entries: {} }, { recovery: true });
     editorDrafts.clear();
-    toast('Plan reset', previous);
-    openPayday();
+    openPayday(previous);
   });
 });
 $('recovery-reset').addEventListener('click', () => confirmAction('New plan?', 'Replaces the current plan. Existing data will be kept as a recovery copy.', 'Continue', () => {
@@ -757,7 +821,10 @@ window.addEventListener('storage', event => {
       errorAt('editor-error', 'Plan changed in another Budget window. Draft retained; close and reopen before saving.');
     }
     if ($('confirm-dialog').open) closeSheet('confirm-dialog');
-    if ($('payday-dialog').open) closeSheet('payday-dialog');
+    if ($('payday-dialog').open) {
+      resetBeforePayday = null;
+      closeSheet('payday-dialog');
+    }
     if (plan) toast('Updated in another window');
     else openSheet('setup-dialog');
   } catch { showRecovery('The saved plan changed and could not be read.'); }

@@ -37,6 +37,16 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
   </defs></svg>
   <div class="app-shell">
+    <div class="overview-coin" id="overview-coin" aria-hidden="true">
+      <div class="coin-scene">
+        <div class="coin-flick" id="coin-flick">
+          <div class="coin-rotor" id="coin-rotor">
+            <span class="coin-face coin-front"><span class="coin-symbol">€</span></span>
+            <span class="coin-face coin-back"><span class="coin-symbol">€</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
     <header class="topbar"><h1>Budget</h1></header>
     <main id="main">
       <section class="overview" aria-label="Monthly overview">
@@ -54,9 +64,9 @@
       <div class="footer-backdrop" aria-hidden="true" inert></div>
       <span class="footer-summary"><span id="footer-label">Remaining</span><strong id="footer-balance">€0.00</strong></span>
       <div class="footer-tools" id="footer-tools">
+        <button class="text-button" id="today-button" type="button"><svg aria-hidden="true"><use href="#i-today"/></svg>Today</button>
         <button class="icon-button" id="settings-button" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings-menu"><svg aria-hidden="true"><use href="#i-settings"/></svg></button>
         <div class="settings-menu" id="settings-menu" hidden>
-          <button type="button" id="today-button"><svg aria-hidden="true"><use href="#i-today"/></svg>Go to Today</button>
           <button type="button" id="appearance-button" aria-haspopup="dialog" aria-controls="appearance-dialog"><svg aria-hidden="true"><use href="#i-appearance"/></svg>Appearance</button>
           <button type="button" id="reset-button" class="danger-text" aria-haspopup="dialog" aria-controls="confirm-dialog"><svg aria-hidden="true"><use href="#i-trash"/></svg>Reset plan</button>
         </div>
@@ -91,6 +101,7 @@
     <form id="payday-form">
       <h2 id="payday-title">Payday</h2>
       <label class="field">Day of month<select id="payday-value" name="payDay" required></select></label>
+      <label class="field">Pay amount <span class="label-note">(optional)</span><input id="payday-amount" name="amount" type="text" inputmode="decimal" placeholder="€0.00" autocomplete="off" aria-describedby="payday-error"></label>
       <p class="form-error" id="payday-error" role="alert" hidden></p>
       <div class="confirm-actions"><button class="secondary" type="button" id="payday-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>
     </form>
