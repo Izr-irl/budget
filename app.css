@@ -255,7 +255,6 @@ h3 {
 }
 .coin-rotor {
   transform: rotateX(18deg) rotateY(-27deg) rotateZ(-14deg);
-  animation: coin-turn 54s linear infinite;
 }
 .coin-face,
 .coin-facet {
@@ -269,11 +268,6 @@ h3 {
   place-items: center;
   border: 0.8px solid currentColor;
   border-radius: 50%;
-  font-size: calc(var(--coin-size) * 0.51);
-  font-weight: 500;
-  line-height: 1;
-  -webkit-text-stroke: 0.8px currentColor;
-  -webkit-text-fill-color: var(--clear);
 }
 .coin-face::before {
   content: "";
@@ -283,16 +277,25 @@ h3 {
   border-radius: inherit;
 }
 .coin-symbol {
-  /* Centre the visible glyph inside the rim. */
+  width: calc(var(--coin-size) * 0.32);
+  height: calc(var(--coin-size) * 0.36);
+  stroke-width: 0.8px;
+  /* Keep the optical offset proportional to the coin. */
   position: relative;
-  left: -0.025em;
-  top: -0.025em;
+  left: calc(var(--coin-size) * -0.01275);
+  top: calc(var(--coin-size) * -0.01275);
 }
 .coin-front {
   transform: translateZ(calc(var(--coin-depth) / 2));
 }
 .coin-back {
   transform: rotateY(180deg) translateZ(calc(var(--coin-depth) / 2));
+}
+.coin-back .coin-symbol {
+  width: calc(var(--coin-size) * 0.4);
+  height: calc(var(--coin-size) * 0.45);
+  left: 0;
+  top: 0;
 }
 .coin-facet {
   /* The chord and apothem keep the 32 flat rim panels joined around the faces. */
@@ -303,11 +306,6 @@ h3 {
   border-block: 0.8px solid currentColor;
   translate: -50% -50%;
   transform: rotateZ(var(--facet-angle)) rotateX(90deg) translateZ(calc(var(--coin-size) * 0.4976));
-}
-@keyframes coin-turn {
-  to {
-    transform: rotateX(378deg) rotateY(693deg) rotateZ(346deg);
-  }
 }
 .topbar {
   min-height: 88px;

@@ -15,7 +15,25 @@ for (let index = 0; index < coinFacets; index++) {
 const coin = $('overview-coin');
 const coinFlick = $('coin-flick');
 const coinReduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let coinIdleAnimation;
 let coinSwipe = null;
+
+function updateCoinMotion() {
+  if (coinReduceMotion.matches) {
+    coinSwipe = null;
+    coinIdleAnimation?.cancel();
+    coinIdleAnimation = undefined;
+    coinFlick.getAnimations?.().forEach(animation => animation.cancel());
+    return;
+  }
+  // Use explicit keyframes and the same animation API as the swipe.
+  coinIdleAnimation = coinRotor.animate?.([
+    { transform: 'rotateX(18deg) rotateY(-27deg) rotateZ(-14deg)' },
+    { transform: 'rotateX(378deg) rotateY(693deg) rotateZ(346deg)' }
+  ], { duration: 54000, iterations: Infinity });
+}
+updateCoinMotion();
+coinReduceMotion.addEventListener?.('change', updateCoinMotion);
 
 coin.addEventListener('pointerdown', event => {
   if (!event.isPrimary || event.button !== 0 || coinReduceMotion.matches || !coinFlick.animate) return;
@@ -48,12 +66,6 @@ for (const eventName of ['pointercancel', 'lostpointercapture']) {
     if (coinSwipe?.id === event.pointerId) coinSwipe = null;
   });
 }
-coinReduceMotion.addEventListener?.('change', () => {
-  if (!coinReduceMotion.matches) return;
-  coinSwipe = null;
-  coinFlick.getAnimations().forEach(animation => animation.cancel());
-});
-
 const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
 const money = cents => currency.format(cents / 100);
 const signedMoney = cents => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`;
