@@ -195,19 +195,26 @@ test('a short drag snaps back; a deliberate quick flick dismisses', async () => 
   await swipe(handle, 50, 50);
   assert.equal(a.$('editor-dialog').open, false);
 });
-test('swiping a dirty editor keeps the draft and asks before discarding', async () => {
+test('swiping away an incomplete edit keeps the draft and validates only on Save', async () => {
   const a = app();
-  await a.$('day-1').querySelector('button').click();
-  const input = a.$('entry-fields').children[0].querySelector('.entry-name');
-  input.value = 'Unsaved name';
+  const openDay = () => a.$('day-1').querySelector('button').click();
+  await openDay();
+  a.$('entry-fields').querySelector('.entry-name').value = 'Unsaved name';
+  a.$('entry-fields').querySelector('.entry-amount').value = '';
   await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
-  assert.equal(a.$('editor-dialog').open, true);
-  assert.equal(a.$('discard-prompt').hidden, false);
-  assert.equal(input.value, 'Unsaved name');
-  assert.deepEqual(a.saved(), original());
-  await a.$('keep-editing').click();
+  assert.equal(a.$('editor-dialog').open, false);
   assert.equal(a.$('discard-prompt').hidden, true);
+  assert.deepEqual(a.saved(), original());
+  await openDay();
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, 'Unsaved name');
+  assert.equal(a.$('entry-fields').querySelector('.entry-amount').value, '');
+  await submit(a.$('editor-form'));
   assert.equal(a.$('editor-dialog').open, true);
+  assert.match(a.$('editor-error').textContent, /Enter an amount/);
+  await a.$('editor-close').click();
+  await a.$('discard-changes').click();
+  await openDay();
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, 'Mortgage');
 });
 test('upward drags and cancelled gestures leave the editor open', async () => {
   const a = app();
@@ -433,16 +440,25 @@ test('scrollable autocomplete, upward and horizontal swipes, pinches, and cancel
   assert.equal(sheet.open,true);
   assert.equal(sheet.style.getPropertyValue('--sheet-drag-y'),'0px');
 });
-test('pulling over a dirty field preserves the draft and asks before discarding',async()=>{
+test('swiping over a completed field keeps the Add item draft and its selected day',async()=>{
   const a=app();
-  await a.$('day-1').querySelector('button').click();
+  await a.$('add-button').click();
+  a.$('entry-day').value='16';
+  await a.$('entry-day').fire('change');
   const field=a.$('entry-fields').querySelector('.entry-name');
   field.value='Draft';
+  a.$('entry-fields').querySelector('.entry-amount').value='12.34';
   await touchSwipe(field,130);
-  assert.equal(a.$('editor-dialog').open,true);
-  assert.equal(a.$('discard-prompt').hidden,false);
-  assert.equal(field.value,'Draft');
+  assert.equal(a.$('editor-dialog').open,false);
   assert.deepEqual(a.saved(),original());
+  await a.$('add-button').click();
+  assert.equal(a.$('entry-day').value,'16');
+  assert.equal(a.$('entry-fields').querySelector('.entry-amount').value,'12.34');
+  await submit(a.$('editor-form'));
+  assert.equal(a.saved().entries[16][0].name,'Draft');
+  assert.equal(a.saved().entries[16][0].cents,-1234);
+  await a.$('add-button').click();
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value,'');
 });
 test('a swipe suppresses its accidental click while the next deliberate tap is allowed',async()=>{
   const a=app();
@@ -454,8 +470,9 @@ test('a swipe suppresses its accidental click while the next deliberate tap is a
   await sheet.fire('click',{target:field,detail:1,timeStamp:320,preventDefault:()=>{blocked=true;},stopImmediatePropagation:()=>{}});
   assert.equal(blocked,true);
   blocked=false;
-  await touchSwipe(a.$('keep-editing'),0);
-  await sheet.fire('click',{target:a.$('keep-editing'),detail:1,timeStamp:330,preventDefault:()=>{blocked=true;},stopImmediatePropagation:()=>{}});
+  await a.$('day-1').querySelector('button').click();
+  await touchSwipe(a.$('editor-close'),0);
+  await sheet.fire('click',{target:a.$('editor-close'),detail:1,timeStamp:330,preventDefault:()=>{blocked=true;},stopImmediatePropagation:()=>{}});
   assert.equal(blocked,false);
 });
 

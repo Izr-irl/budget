@@ -12,6 +12,8 @@ let plan = null;
 let lastSaved = null;
 let editorSnapshot = '';
 let editingDay = null;
+let editorBaseEntries = '';
+const editorDrafts = new Map();
 let editorStale = false;
 let undoPlan = null;
 let toastTimer;
@@ -312,17 +314,16 @@ attachNameAutocomplete($('setup-name'), true);
 window.addEventListener('resize', () => activeNameAutocomplete?.position());
 window.visualViewport?.addEventListener('resize', () => activeNameAutocomplete?.position());
 
-function addField(item = null, focus = false) {
+function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus = false) {
   const controlId = newId();
-  const id = item?.id || controlId;
   const card = document.createElement('div');
   card.className = 'entry-card';
-  card.dataset.id = id;
+  card.dataset.id = id ?? controlId;
   card.innerHTML = `<div class="entry-card-heading"><div class="type-toggle" role="group" aria-label="Item type"><label><input type="radio" name="type-${controlId}" value="outgoing"><span>− Outgoing</span></label><label><input type="radio" name="type-${controlId}" value="income"><span>+ Income</span></label></div><button type="button" class="icon-button remove-item" aria-label="Remove item"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div><label class="field">Name<input class="entry-name" type="text" placeholder="e.g. Electricity" maxlength="100" autocomplete="off"></label><label class="field">Amount <span class="label-note">€</span><input class="entry-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>`;
-  card.querySelector(`input[value="${item && item.cents >= 0 ? 'income' : 'outgoing'}"]`).checked = true;
-  card.querySelector('.entry-name').value = item?.name || '';
+  card.querySelector(`input[value="${type}"]`).checked = true;
+  card.querySelector('.entry-name').value = name;
   attachNameAutocomplete(card.querySelector('.entry-name'));
-  card.querySelector('.entry-amount').value = item ? (Math.abs(item.cents) / 100).toFixed(2) : '';
+  card.querySelector('.entry-amount').value = amount;
   const remove = card.querySelector('.remove-item');
   remove.addEventListener('click', () => {
     const next = card.nextElementSibling || card.previousElementSibling;
@@ -335,7 +336,19 @@ function addField(item = null, focus = false) {
 }
 
 function editorValue() {
-  return JSON.stringify({ day: $('entry-day').value, cards: [...$('entry-fields').children].map(card => ({ id: card.dataset.id, name: card.querySelector('.entry-name').value, amount: card.querySelector('.entry-amount').value, type: card.querySelector('input:checked').value })) });
+  return {
+    day: $('entry-day').value,
+    cards: [...$('entry-fields').children].map(card => ({
+      id: card.dataset.id,
+      name: card.querySelector('.entry-name').value,
+      amount: card.querySelector('.entry-amount').value,
+      type: card.querySelector('input:checked').value
+    }))
+  };
+}
+
+function editorFingerprint({ day, cards }) {
+  return JSON.stringify({ day, cards: cards.map(({ name, amount, type }) => ({ name, amount, type })) });
 }
 
 function updateEditorPreview() {
@@ -357,7 +370,13 @@ function openEditor(day, adding = false) {
   if (!plan) return;
   activeNameAutocomplete?.close();
   editingDay = adding ? null : day;
-  const row = summarize(plan).rows.find(value => value.day === day);
+  const items = adding ? [] : plan.entries[day] || [];
+  editorBaseEntries = JSON.stringify(items);
+  const draft = editorDrafts.get(editingDay);
+  const restored = draft?.baseEntries === editorBaseEntries ? draft : null;
+  if (!restored) editorDrafts.delete(editingDay);
+  const selectedDay = restored ? Number(restored.day) : day;
+  const row = summarize(plan).rows.find(value => value.day === selectedDay);
   editorStartBalance = adding ? row.balance : row.balance - row.net;
   const origin = $(`day-${day}`)?.querySelector('button');
   $('editor-dialog')._originDay = adding ? null : day;
@@ -366,19 +385,19 @@ function openEditor(day, adding = false) {
   $('editor-dialog').style.setProperty('--editor-ribbon-dark', origin?.style.getPropertyValue?.('--day-bg-dark') || '#255746');
   editorStale = false;
   $('editor-title').textContent = adding ? 'Add item' : ordinal(day);
-  $('entry-day').value = day;
+  $('entry-day').value = selectedDay;
   $('entry-day').disabled = !adding;
   $('entry-day').parentElement.hidden = !adding;
   $('clear-day').hidden = adding || !(plan.entries[day]?.length);
+  const cards = items.map(({ id, name, cents }) => ({
+    id, name, amount: (Math.abs(cents) / 100).toFixed(2), type: cents < 0 ? 'outgoing' : 'income'
+  }));
+  if (!cards.length) cards.push({ name: '', amount: '', type: 'outgoing' });
+  editorSnapshot = editorFingerprint({ day: String(day), cards });
   $('entry-fields').replaceChildren();
-  if (adding) addField();
-  else {
-    for (const item of plan.entries[day] || []) addField(item);
-    if (!$('entry-fields').children.length) addField();
-  }
+  for (const card of restored?.cards ?? cards) addField(card);
   errorAt('editor-error');
   $('discard-prompt').hidden = true;
-  editorSnapshot = editorValue();
   updateEditorPreview();
   $(`day-${day}`)?.classList.add('is-editing');
   openSheet('editor-dialog');
@@ -387,17 +406,22 @@ function openEditor(day, adding = false) {
 }
 
 function requestEditorClose() {
-  if (editorValue() !== editorSnapshot) {
+  if (editorFingerprint(editorValue()) !== editorSnapshot) {
     $('discard-prompt').hidden = false;
     $('keep-editing').focus();
     $('discard-prompt').scrollIntoView({ block: 'nearest' });
-  } else closeSheet('editor-dialog');
+  } else discardEditorDraft();
+}
+
+function discardEditorDraft() {
+  editorDrafts.delete(editingDay);
+  closeSheet('editor-dialog');
 }
 
 $('editor-close').addEventListener('click', requestEditorClose);
 $('editor-dialog').addEventListener('cancel', event => { event.preventDefault(); requestEditorClose(); });
 $('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; $('entry-fields').querySelector('input')?.focus(); });
-$('discard-changes').addEventListener('click', () => closeSheet('editor-dialog'));
+$('discard-changes').addEventListener('click', discardEditorDraft);
 
 // Pull down anywhere in the sheet. Native scrolling wins until the sheet is at its top.
 {
@@ -410,10 +434,11 @@ $('discard-changes').addEventListener('click', () => closeSheet('editor-dialog')
     sheet.style.setProperty('--sheet-drag-y', '0px');
   };
   const dismiss = distance => {
-    if (editorValue() !== editorSnapshot) {
-      resetDrag();
-      requestEditorClose();
-      return;
+    const values = editorValue();
+    if (editorFingerprint(values) !== editorSnapshot) {
+      editorDrafts.set(editingDay, { ...values, baseEntries: editorBaseEntries });
+    } else {
+      editorDrafts.delete(editingDay);
     }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !sheet.animate) {
       resetDrag();
@@ -533,7 +558,7 @@ $('discard-changes').addEventListener('click', () => closeSheet('editor-dialog')
   });
 }
 
-$('another-item').addEventListener('click', () => addField(null, true));
+$('another-item').addEventListener('click', () => addField(undefined, true));
 $('add-button').addEventListener('click', () => openEditor(new Date().getDate(), true));
 
 $('editor-form').addEventListener('submit', event => {
@@ -557,7 +582,7 @@ $('editor-form').addEventListener('submit', event => {
     const previous = clone(plan);
     const next = updateDay(plan, day, items, editingDay === null);
     commit(next);
-    closeSheet('editor-dialog');
+    discardEditorDraft();
     toast(items.length ? 'Saved' : 'Day cleared', previous);
     $(`day-${day}`).querySelector('button').focus({ preventScroll: true });
   } catch (error) { errorAt('editor-error', error.message); }
@@ -569,7 +594,7 @@ $('clear-day').addEventListener('click', () => {
     const previous = clone(plan);
     const next = updateDay(plan, editingDay, []);
     commit(next);
-    closeSheet('editor-dialog');
+    discardEditorDraft();
     toast('Day cleared', previous);
   } catch (error) { errorAt('editor-error', error.message); }
 });
@@ -652,6 +677,7 @@ $('reset-button').addEventListener('click', () => {
   confirmAction('Reset plan?', 'Clears all items. Choose payday next.', 'Reset plan', () => {
     const previous = clone(plan);
     commit({ version: 2, payDay: plan.payDay, entries: {} }, { recovery: true });
+    editorDrafts.clear();
     toast('Plan reset', previous);
     openPayday();
   });
@@ -659,6 +685,7 @@ $('reset-button').addEventListener('click', () => {
 $('recovery-reset').addEventListener('click', () => confirmAction('New plan?', 'Replaces the current plan. Existing data will be kept as a recovery copy.', 'Continue', () => {
   lastSaved = localStorage.getItem(DATA_KEY);
   commit({ version: 2, payDay: 1, entries: {} }, { recovery: true });
+  editorDrafts.clear();
   closeSheet('recovery-dialog');
   openSheet('setup-dialog');
 }));

@@ -198,7 +198,8 @@ dialog::backdrop { background: var(--backdrop); -webkit-backdrop-filter: blur(6p
 .label-note { color: var(--muted); font-weight: 400; margin-left: 2px; }
 .field-help { font-size: .8rem; line-height: 1.6; color: var(--muted); margin: 10px 0 17px; }
 .sheet-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
-.editor-actions { justify-content: space-between; position: sticky; bottom: calc(-24px - env(safe-area-inset-bottom)); padding: 16px 0 calc(10px + env(safe-area-inset-bottom)); margin-bottom: calc(-10px - env(safe-area-inset-bottom)); background: var(--surface); z-index: 2; }
+.editor-actions { position: sticky; bottom: calc(-24px - env(safe-area-inset-bottom)); padding: 16px 0 calc(10px + env(safe-area-inset-bottom)); margin-bottom: calc(-10px - env(safe-area-inset-bottom)); background: var(--surface); z-index: 2; }
+.editor-actions > button[type="submit"] { margin-left: auto; }
 .entry-card { padding: 0; margin: 0 0 22px; }
 .entry-card + .entry-card { border-top: 1px solid var(--line); padding-top: 22px; }
 .entry-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
