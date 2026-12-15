@@ -24,7 +24,7 @@ On an iPhone, open the deployed app in Safari and choose Add to Home Screen. Aft
 - Multiple income/outgoing items remain individually editable on each day.
 - Name autocomplete suggests the agreed recurring items and names already saved in the plan, with restrained typo matching and keyboard support.
 - Accurate cents, signed negative balances, and correct editing of migrated outgoing amounts.
-- A direct reset icon with confirmation, an automatic payday prompt, and Undo.
+- A footer settings menu for Go to Today, Appearance, and Reset plan. Reset asks for confirmation, opens the payday picker, and supports Undo.
 - Undo after changes, day clearing, and reset; dirty editors ask before discarding changes.
 - A completely local app shell, including icons; no external fonts, icon libraries, accounts or third-party requests.
 - Folder-relative offline caching and scoped cache cleanup.

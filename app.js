@@ -23,6 +23,32 @@ let activeNameAutocomplete = null;
 let editorStartBalance = 0;
 let appearanceChoice = 'system';
 
+const settingsButton = $('settings-button');
+const settingsMenu = $('settings-menu');
+
+function closeSettings(restoreFocus = false) {
+  settingsMenu.hidden = true;
+  settingsButton.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) settingsButton.focus({ preventScroll: true });
+}
+
+settingsButton.addEventListener('click', () => {
+  if (!settingsMenu.hidden) { closeSettings(); return; }
+  settingsMenu.hidden = false;
+  settingsButton.setAttribute('aria-expanded', 'true');
+});
+document.addEventListener('click', event => {
+  if (!settingsMenu.hidden && !event.target.closest?.('#footer-tools')) closeSettings();
+});
+$('footer-tools').addEventListener('focusout', event => {
+  if (event.relatedTarget && !event.relatedTarget.closest?.('#footer-tools')) closeSettings();
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || settingsMenu.hidden) return;
+  event.preventDefault();
+  closeSettings(true);
+});
+
 const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
 try {
   const saved = localStorage.getItem('budgetAppearance');
@@ -41,7 +67,10 @@ function paintAppearance() {
 }
 paintAppearance();
 systemAppearance.addEventListener?.('change', () => { if (appearanceChoice === 'system') paintAppearance(); });
-$('appearance-button').addEventListener('click', () => openSheet('appearance-dialog'));
+$('appearance-button').addEventListener('click', () => {
+  closeSettings(true);
+  openSheet('appearance-dialog');
+});
 for (const choice of ['light', 'dark', 'system']) {
   $('appearance-' + choice).addEventListener('click', () => {
     appearanceChoice = choice;
@@ -196,7 +225,7 @@ function render() {
   $('day-list').replaceChildren(fragment);
 }
 
-for (const id of ['setup-payday', 'entry-day', 'payday-value']) {
+for (const id of ['setup-payday', 'payday-value']) {
   for (let day = 1; day <= 31; day++) {
     const option = document.createElement('option');
     option.value = day;
@@ -371,19 +400,16 @@ function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus 
 }
 
 function editorValue() {
-  return {
-    day: $('entry-day').value,
-    cards: [...$('entry-fields').children].map(card => ({
-      id: card.dataset.id,
-      name: card.querySelector('.entry-name').value,
-      amount: card.querySelector('.entry-amount').value,
-      type: card.querySelector('input:checked').value
-    }))
-  };
+  return [...$('entry-fields').children].map(card => ({
+    id: card.dataset.id,
+    name: card.querySelector('.entry-name').value,
+    amount: card.querySelector('.entry-amount').value,
+    type: card.querySelector('input:checked').value
+  }));
 }
 
-function editorFingerprint({ day, cards }) {
-  return JSON.stringify({ day, cards: cards.map(({ name, amount, type }) => ({ name, amount, type })) });
+function editorFingerprint(cards) {
+  return JSON.stringify(cards.map(({ name, amount, type }) => ({ name, amount, type })));
 }
 
 function updateEditorPreview() {
@@ -401,34 +427,30 @@ function updateEditorPreview() {
 }
 $('entry-fields').addEventListener('input', updateEditorPreview);
 
-function openEditor(day, adding = false) {
+function openEditor(day) {
   if (!plan) return;
   activeNameAutocomplete?.close();
-  editingDay = adding ? null : day;
-  const items = adding ? [] : plan.entries[day] || [];
+  editingDay = day;
+  const items = plan.entries[day] || [];
   editorBaseEntries = JSON.stringify(items);
   const draft = editorDrafts.get(editingDay);
   const restored = draft?.baseEntries === editorBaseEntries ? draft : null;
   if (!restored) editorDrafts.delete(editingDay);
-  const selectedDay = restored ? Number(restored.day) : day;
-  const row = summarize(plan).rows.find(value => value.day === selectedDay);
-  editorStartBalance = adding ? row.balance : row.balance - row.net;
+  const row = summarize(plan).rows.find(value => value.day === day);
+  editorStartBalance = row.balance - row.net;
   const origin = $(`day-${day}`)?.querySelector('button');
-  $('editor-dialog')._originDay = adding ? null : day;
-  $('editor-dialog')._originRect = adding ? null : origin?.getBoundingClientRect?.();
+  $('editor-dialog')._originDay = day;
+  $('editor-dialog')._originRect = origin?.getBoundingClientRect?.();
   $('editor-dialog').style.setProperty('--editor-ribbon-light', origin?.style.getPropertyValue?.('--day-bg-light') || '#b2e9d8');
   $('editor-dialog').style.setProperty('--editor-ribbon-dark', origin?.style.getPropertyValue?.('--day-bg-dark') || '#255746');
   editorStale = false;
-  $('editor-title').textContent = adding ? 'Add item' : ordinal(day);
-  $('entry-day').value = selectedDay;
-  $('entry-day').disabled = !adding;
-  $('entry-day').parentElement.hidden = !adding;
-  $('clear-day').hidden = adding || !(plan.entries[day]?.length);
+  $('editor-title').textContent = ordinal(day);
+  $('clear-day').hidden = !items.length;
   const cards = items.map(({ id, name, cents }) => ({
     id, name, amount: (Math.abs(cents) / 100).toFixed(2), type: cents < 0 ? 'outgoing' : 'income'
   }));
   if (!cards.length) cards.push({ name: '', amount: '', type: 'outgoing' });
-  editorSnapshot = editorFingerprint({ day: String(day), cards });
+  editorSnapshot = editorFingerprint(cards);
   $('entry-fields').replaceChildren();
   for (const card of restored?.cards ?? cards) addField(card);
   errorAt('editor-error');
@@ -471,7 +493,7 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
   const dismiss = distance => {
     const values = editorValue();
     if (editorFingerprint(values) !== editorSnapshot) {
-      editorDrafts.set(editingDay, { ...values, baseEntries: editorBaseEntries });
+      editorDrafts.set(editingDay, { cards: values, baseEntries: editorBaseEntries });
     } else {
       editorDrafts.delete(editingDay);
     }
@@ -594,13 +616,12 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
 }
 
 $('another-item').addEventListener('click', () => addField(undefined, true));
-$('add-button').addEventListener('click', () => openEditor(new Date().getDate(), true));
 
 $('editor-form').addEventListener('submit', event => {
   event.preventDefault();
   try {
     if (editorStale) throw new Error('Plan changed in another Budget window. Close and reopen this editor.');
-    const day = Number($('entry-day').value);
+    const day = editingDay;
     const items = [];
     for (const [index, card] of [...$('entry-fields').children].entries()) {
       const name = card.querySelector('.entry-name').value.trim();
@@ -613,9 +634,8 @@ $('editor-form').addEventListener('submit', event => {
       if (cents < 0) throw new Error('Enter a positive amount, then choose Outgoing or Income.');
       items.push({ id: card.dataset.id, name, cents: card.querySelector('input:checked').value === 'outgoing' ? -cents : cents });
     }
-    if (!items.length && editingDay === null) throw new Error('Enter a name and amount.');
     const previous = clone(plan);
-    const next = updateDay(plan, day, items, editingDay === null);
+    const next = updateDay(plan, day, items);
     commit(next);
     discardEditorDraft();
     toast(items.length ? 'Saved' : 'Day cleared', previous);
@@ -640,13 +660,9 @@ $('undo-button').addEventListener('click', () => {
   catch (error) { toast(error.message); }
 });
 
-$('entry-day').addEventListener('change', () => {
-  $('editor-title').textContent = 'Add item';
-  editorStartBalance = summarize(plan).rows.find(row => row.day === Number($('entry-day').value)).balance;
-  updateEditorPreview();
-});
 $('today-button').addEventListener('click', () => {
   const row = $(`day-${new Date().getDate()}`);
+  closeSettings(!row);
   if (!row) return;
   row.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   row.querySelector('button').focus({ preventScroll: true });
@@ -708,6 +724,7 @@ $('confirm-form').addEventListener('submit', event => {
 });
 
 $('reset-button').addEventListener('click', () => {
+  closeSettings(true);
   if (!plan) return;
   confirmAction('Reset plan?', 'Clears all items. Choose payday next.', 'Reset plan', () => {
     const previous = clone(plan);

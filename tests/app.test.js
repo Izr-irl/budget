@@ -58,11 +58,11 @@ test('editing pre-fills the correct sign and cents and saves separate items', as
   assert.equal(a.saved().entries[1][0].cents, -99999);
   assert.equal(a.saved().entries[1][1].cents, -2550);
 });
-test('Add item appends to an occupied day without changing its prior entries', async () => {
+test('adding an item inside a day keeps its prior entries', async () => {
   const a = app();
-  await a.$('add-button').click();
-  a.$('entry-day').value = 1;
-  const card = a.$('entry-fields').children[0];
+  await a.$('day-1').querySelector('button').click();
+  await a.$('another-item').click();
+  const card = a.$('entry-fields').children[1];
   card.querySelector('.entry-name').value = 'Insurance';
   card.querySelector('.entry-amount').value = '50.10';
   await submit(a.$('editor-form'));
@@ -163,7 +163,7 @@ test('unmatched custom names remain editable and save normally', async () => {
   assert.equal(input.parentElement.querySelector('.name-suggestions').hidden, true);
   await submit(a.$('editor-form'));
   assert.equal(a.saved().entries[1][0].name, 'Window cleaning');
-  await a.$('add-button').click();
+  await a.$('day-16').querySelector('button').click();
   const next = a.$('entry-fields').querySelector('.entry-name');
   next.value = 'clean';
   await next.fire('input');
@@ -384,9 +384,36 @@ test('cancelling payday editing leaves the plan unchanged', async () => {
   assert.equal(a.$('payday-value').value, '25');
 });
 
+test('the footer settings menu opens, dismisses, and jumps to today', async () => {
+  const a = app();
+  const cog = a.$('settings-button');
+  const menu = a.$('settings-menu');
+  assert.equal(menu.hidden, true);
+  await cog.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(cog.attributes['aria-expanded'], 'true');
+  await a.document.fire('keydown', { key: 'Escape' });
+  assert.equal(menu.hidden, true);
+  assert.equal(cog.focused, true);
+  await cog.click();
+  await a.document.fire('click', { target: a.$('main') });
+  assert.equal(menu.hidden, true);
+  await cog.click();
+  const today = a.$(`day-${new Date().getDate()}`);
+  let scrolled = false;
+  today.scrollIntoView = () => { scrolled = true; };
+  await a.$('today-button').click();
+  assert.equal(menu.hidden, true);
+  assert.equal(cog.attributes['aria-expanded'], 'false');
+  assert.equal(scrolled, true);
+  assert.equal(today.querySelector('button').focused, true);
+});
+
 test('appearance choices apply immediately, persist and leave the plan unchanged', async () => {
   const a = app();
+  await a.$('settings-button').click();
   await a.$('appearance-button').click();
+  assert.equal(a.$('settings-menu').hidden, true);
   assert.equal(a.$('appearance-dialog').open, true);
   await a.$('appearance-dark').click();
   assert.equal(a.document.documentElement.dataset.theme, 'dark');
@@ -486,24 +513,22 @@ test('scrollable autocomplete, upward and horizontal swipes, pinches, and cancel
   assert.equal(sheet.open,true);
   assert.equal(sheet.style.getPropertyValue('--sheet-drag-y'),'0px');
 });
-test('swiping over a completed field keeps the Add item draft and its selected day',async()=>{
+test('swiping over a completed field keeps the draft on that day until Save',async()=>{
   const a=app();
-  await a.$('add-button').click();
-  a.$('entry-day').value='16';
-  await a.$('entry-day').fire('change');
+  const openDraftDay=()=>a.$('day-16').querySelector('button').click();
+  await openDraftDay();
   const field=a.$('entry-fields').querySelector('.entry-name');
   field.value='Draft';
   a.$('entry-fields').querySelector('.entry-amount').value='12.34';
   await touchSwipe(field,130);
   assert.equal(a.$('editor-dialog').open,false);
   assert.deepEqual(a.saved(),original());
-  await a.$('add-button').click();
-  assert.equal(a.$('entry-day').value,'16');
+  await openDraftDay();
   assert.equal(a.$('entry-fields').querySelector('.entry-amount').value,'12.34');
   await submit(a.$('editor-form'));
   assert.equal(a.saved().entries[16][0].name,'Draft');
   assert.equal(a.saved().entries[16][0].cents,-1234);
-  await a.$('add-button').click();
+  await a.$('day-17').querySelector('button').click();
   assert.equal(a.$('entry-fields').querySelector('.entry-name').value,'');
 });
 test('a swipe suppresses its accidental click while the next deliberate tap is allowed',async()=>{
@@ -560,7 +585,9 @@ test('the suggestion list owns downward gestures even when scrolled to its top',
 
 test('cancelling reset leaves the plan intact and does not ask for payday',async()=>{
   const a=app();
+  await a.$('settings-button').click();
   await a.$('reset-button').click();
+  assert.equal(a.$('settings-menu').hidden,true);
   await a.$('confirm-cancel').click();
   assert.equal(a.$('confirm-dialog').open,false);
   assert.equal(a.$('payday-dialog').open,false);
