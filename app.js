@@ -86,38 +86,35 @@ function errorAt(id, message = '') {
   $(id).hidden = !message;
 }
 
-function editorOriginFrame(sheet) {
-  const origin = sheet._originRect;
-  if (!origin || !sheet.getBoundingClientRect || origin.bottom <= 0 || origin.top >= window.innerHeight) return null;
-  const target = sheet.getBoundingClientRect();
-  if (!target.width || !target.height) return null;
-  const dx = origin.left + origin.width / 2 - target.left - target.width / 2;
-  const dy = origin.top + origin.height / 2 - target.top - target.height / 2;
-  const sx = Math.min(1, Math.max(.45, origin.width / target.width));
-  const sy = Math.min(.5, Math.max(.12, origin.height / target.height));
-  return 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')';
-}
 function openSheet(id) {
   const sheet = $(id);
+  const animate = sheet.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (animate && id === 'editor-dialog' && !sheet.open) {
+    sheet._entryAnimation?.cancel();
+    // Apply the first frame before the dialog enters the top layer.
+    sheet._entryAnimation = sheet.animate([
+      { transform: 'translateY(var(--editor-enter-offset))' },
+      { transform: 'translateY(0)' }
+    ], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)', fill: 'backwards' });
+    sheet._entryAnimation.finished.catch(() => {});
+  }
   if (!sheet.open) sheet.showModal();
   document.body.classList.add('modal-open');
   sheet.scrollTop = 0;
-  if (sheet.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (animate && id !== 'editor-dialog') {
     sheet._entryAnimation?.cancel();
-    const origin = id === 'editor-dialog' ? editorOriginFrame(sheet) : null;
-    const start = origin || (sheet.classList.contains('sheet') ? 'translateY(32px)' : 'scale(.97)');
+    const start = sheet.classList.contains('sheet') ? 'translateY(32px)' : 'scale(.97)';
     sheet._entryAnimation = sheet.animate([
-      { opacity: origin ? 0 : .5, transform: start },
+      { opacity: .5, transform: start },
       { opacity: 1, transform: 'translate(0, 0) scale(1)' }
-    ], { duration: origin ? 360 : 240, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    ], { duration: 240, easing: 'cubic-bezier(.16, 1, .3, 1)' });
     sheet._entryAnimation.finished.catch(() => {});
   }
 }
-function closeSheet(id, connected = true) {
+function closeSheet(id, animateEditor = true) {
   activeNameAutocomplete?.close();
   const sheet = $(id);
-  if (sheet._exitAnimation && connected) return;
-  sheet._entryAnimation?.cancel();
+  if (sheet._exitAnimation) return;
   const finish = () => {
     sheet.close();
     sheet._exitAnimation?.cancel();
@@ -125,18 +122,17 @@ function closeSheet(id, connected = true) {
     if (!document.querySelector('dialog[open]')) document.body.classList.remove('modal-open');
     if (id === 'editor-dialog') $('day-' + sheet._originDay)?.querySelector('button')?.focus({ preventScroll: true });
   };
-  if (id === 'editor-dialog' && connected && sheet.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    sheet._originRect = $('day-' + sheet._originDay)?.querySelector('button')?.getBoundingClientRect?.();
-    const origin = editorOriginFrame(sheet);
-    if (origin) {
-      sheet._exitAnimation = sheet.animate([
-        { opacity: 1, transform: 'translate(0, 0) scale(1)' },
-        { opacity: 0, transform: origin }
-      ], { duration: 200, easing: 'cubic-bezier(.4, 0, 1, 1)' });
-      sheet._exitAnimation.finished.then(finish).catch(finish);
-      return;
-    }
+  if (id === 'editor-dialog' && animateEditor && sheet.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const start = getComputedStyle(sheet).transform;
+    sheet._entryAnimation?.cancel();
+    sheet._exitAnimation = sheet.animate([
+      { transform: start },
+      { transform: 'translateY(100vh)' }
+    ], { duration: 180, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'both' });
+    sheet._exitAnimation.finished.then(finish, finish);
+    return;
   }
+  sheet._entryAnimation?.cancel();
   finish();
 }
 
@@ -176,7 +172,6 @@ function render() {
   $('balance-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
   $('income-total').textContent = money(summary.income);
   $('outgoings-total').textContent = money(summary.outgoings);
-  $('payday-label').textContent = `Payday · ${ordinal(plan.payDay)}`;
   const today = new Date().getDate();
   const fragment = document.createDocumentFragment();
   for (const row of summary.rows) {
@@ -438,11 +433,7 @@ function openEditor(day) {
   if (!restored) editorDrafts.delete(editingDay);
   const row = summarize(plan).rows.find(value => value.day === day);
   editorStartBalance = row.balance - row.net;
-  const origin = $(`day-${day}`)?.querySelector('button');
   $('editor-dialog')._originDay = day;
-  $('editor-dialog')._originRect = origin?.getBoundingClientRect?.();
-  $('editor-dialog').style.setProperty('--editor-ribbon-light', origin?.style.getPropertyValue?.('--day-bg-light') || '#b2e9d8');
-  $('editor-dialog').style.setProperty('--editor-ribbon-dark', origin?.style.getPropertyValue?.('--day-bg-dark') || '#255746');
   editorStale = false;
   $('editor-title').textContent = ordinal(day);
   $('clear-day').hidden = !items.length;
@@ -522,7 +513,7 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
   };
   const begin = (point, event, kind) => {
     suppressClickUntil = 0;
-    if (!sheet.open || dismissAnimation || !canPull(event.target)) return;
+    if (!sheet.open || dismissAnimation || sheet._exitAnimation || !canPull(event.target)) return;
     // Ignore the dialog backdrop, whose events also target the dialog element.
     if (event.target === sheet && sheet.getBoundingClientRect) {
       const rect = sheet.getBoundingClientRect();
@@ -676,7 +667,6 @@ function openPayday() {
   errorAt('payday-error');
   openSheet('payday-dialog');
 }
-$('payday-button').addEventListener('click', openPayday);
 $('payday-cancel').addEventListener('click', () => closeSheet('payday-dialog'));
 $('payday-form').addEventListener('submit', event => {
   event.preventDefault();

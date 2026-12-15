@@ -358,32 +358,6 @@ test('deployed installs still register the offline service worker', () => {
   assert.deepEqual(registrations, ['./sw.js']);
 });
 
-test('payday can be changed directly from the overview without moving or losing items', async () => {
-  const a = app();
-  await a.$('payday-button').click();
-  assert.equal(a.$('payday-dialog').open, true);
-  assert.equal(a.$('payday-value').value, '25');
-  a.$('payday-value').value = 15;
-  await submit(a.$('payday-form'));
-  assert.equal(a.$('payday-dialog').open, false);
-  assert.equal(a.saved().payDay, 15);
-  assert.deepEqual(a.saved().entries, original().entries);
-  assert.equal(a.$('day-list').children[0].id, 'day-15');
-  assert.match(a.$('payday-label').textContent, /15th/);
-  await a.$('undo-button').click();
-  assert.deepEqual(a.saved(), original());
-});
-test('cancelling payday editing leaves the plan unchanged', async () => {
-  const a = app();
-  await a.$('payday-button').click();
-  a.$('payday-value').value = 10;
-  await a.$('payday-cancel').click();
-  assert.equal(a.$('payday-dialog').open, false);
-  assert.deepEqual(a.saved(), original());
-  await a.$('payday-button').click();
-  assert.equal(a.$('payday-value').value, '25');
-});
-
 test('the footer settings menu opens, dismisses, and jumps to today', async () => {
   const a = app();
   const cog = a.$('settings-button');
@@ -449,7 +423,6 @@ test('the editor carries its day balance and previews draft amounts without savi
   await a.$('entry-fields').fire('input');
   assert.match(a.$('editor-context').textContent, /3,000.00.*2,500.00/);
   assert.deepEqual(a.saved(), original());
-  assert.equal(a.$('editor-dialog').style.getPropertyValue('--editor-ribbon-light'), a.$('day-1').querySelector('button').style.getPropertyValue('--day-bg-light'));
 });
 
 async function touchSwipe(surface, distance, { across = 0, cancel = false, cancelable = true } = {}) {

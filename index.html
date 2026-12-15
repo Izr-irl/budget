@@ -40,7 +40,7 @@
     <header class="topbar"><h1>Budget</h1></header>
     <main id="main">
       <section class="overview" aria-label="Monthly overview">
-        <div class="overview-heading"><p class="balance-label" id="balance-label">Remaining</p><button class="payday-label" id="payday-button" type="button" aria-haspopup="dialog" aria-controls="payday-dialog"><span id="payday-label">Payday</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button></div>
+        <p class="balance-label" id="balance-label">Remaining</p>
         <p class="hero-balance" id="final-balance">€0<span>.00</span></p>
         <div class="totals"><div><span class="stat-label">Income</span><strong id="income-total">€0.00</strong></div><div><span class="stat-label">Outgoings</span><strong id="outgoings-total">€0.00</strong></div></div>
       </section>
@@ -90,7 +90,6 @@
   <dialog id="payday-dialog" class="confirmation" aria-labelledby="payday-title">
     <form id="payday-form">
       <h2 id="payday-title">Payday</h2>
-      <p>Existing items stay on their dates.</p>
       <label class="field">Day of month<select id="payday-value" name="payDay" required></select></label>
       <p class="form-error" id="payday-error" role="alert" hidden></p>
       <div class="confirm-actions"><button class="secondary" type="button" id="payday-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>

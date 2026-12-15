@@ -94,10 +94,7 @@ h3 { font-size: 1rem; font-weight: 600; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; border-radius: 50%; background: var(--control); color: var(--secondary); }
 .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 0; background: transparent; color: var(--accent); font-size: .85rem; font-weight: 550; }
 .overview { padding: 2px 0 14px; }
-.overview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-.balance-label { color: var(--muted); font-size: .85rem; }
-.payday-label { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 8px 0; background: transparent; color: var(--accent); font-size: .8rem; font-weight: 500; }
-.payday-label svg { width: 15px; height: 15px; }
+.balance-label { margin-bottom: 6px; color: var(--muted); font-size: .85rem; }
 .hero-balance { font-size: clamp(2.6rem, 12.5vw, 4rem); line-height: 1.15; padding: 2px 0; letter-spacing: -.055em; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .hero-balance span { font-size: .55em; font-weight: 400; color: var(--secondary); }
 .hero-balance.negative, .hero-balance.negative span { color: var(--danger); }
@@ -190,7 +187,7 @@ dialog::backdrop { background: var(--backdrop); -webkit-backdrop-filter: blur(6p
 .sheet-handle { height: 4px; width: 34px; border-radius: 4px; background: var(--line); margin: 12px auto 26px; }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 26px; }
 .sheet-header .icon-button { background: var(--control); }
-#editor-dialog { transform: translateY(var(--sheet-drag-y, 0px)); transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
+#editor-dialog { --editor-enter-offset: 100%; transform: translateY(var(--sheet-drag-y, 0px)); transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
 #editor-dialog.is-dragging { transition: none; will-change: transform; user-select: none; -webkit-user-select: none; }
 #editor-dialog .sheet-handle, #editor-dialog .sheet-header { user-select: none; -webkit-user-select: none; cursor: grab; }
 #editor-dialog.is-dragging .sheet-handle, #editor-dialog.is-dragging .sheet-header { cursor: grabbing; }
@@ -250,6 +247,7 @@ body.modal-open { overflow: hidden; }
   .hero-balance { font-size: 4.25rem; }
   .totals { gap: 36px; }
   .sheet { margin: auto; border-radius: 28px; max-height: calc(100dvh - 64px); }
+  #editor-dialog { --editor-enter-offset: 32px; }
   .sheet > form { padding-bottom: 24px; }
 }
 @media (max-width: 359px) {
@@ -289,9 +287,6 @@ body.modal-open { overflow: hidden; }
 .editor-day { min-width: 0; }
 .editor-context { font-size: .8rem; color: var(--secondary); line-height: 1.5; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .editor-context:empty { display: none; }
-#editor-dialog .sheet-header { padding-top: 4px; }
-#editor-dialog .sheet-header::before { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 4px; background: #b2e9d8; pointer-events: none; }
-:root[data-theme="dark"] #editor-dialog .sheet-header::before { background: #255746; }
 .appearance-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 24px; }
 .appearance-choice { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 7px; min-height: 110px; background: var(--field); border: 1px solid var(--line); border-radius: 14px; color: var(--ink); font-size: .8rem; }
 .appearance-choice.is-selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
@@ -304,6 +299,4 @@ body.modal-open { overflow: hidden; }
 @supports (background: oklch(85% .12 180)) {
   .day-row { background: var(--day-bg-light); }
   :root[data-theme="dark"] .day-row { background: var(--day-bg-dark); }
-  #editor-dialog .sheet-header::before { background: var(--editor-ribbon-light, #b2e9d8); }
-  :root[data-theme="dark"] #editor-dialog .sheet-header::before { background: var(--editor-ribbon-dark, #255746); }
 }
