@@ -10,9 +10,9 @@ Node 22 or later, with no dependencies to install:
 npm start
 ```
 
-Open http://127.0.0.1:4174/_preview/ for a preview that bypasses older offline asset caches. The local preview does not register a service worker; deployed iPhone installs still work offline. Use a web server rather than opening index.html directly: the app uses JavaScript modules and a service worker.
+Open the address printed by `npm start` and append `/_preview/` to bypass older offline asset caches. The preview skips service worker registration. Serve the app over HTTP for development and HTTPS for deployment.
 
-On an iPhone, use the existing HTTPS address and Add to Home Screen. After the first successful online load, the app works offline. A different address/port has different local storage, so a separate preview will start with an empty plan.
+On an iPhone, open the deployed app in Safari and choose Add to Home Screen. After the first successful online load, the app works offline. Each origin has its own saved budget.
 
 ## What changed
 
@@ -41,8 +41,6 @@ Safari website data is device-local. There is no import/export interface.
 
 ## Deploy the files
 
-This working copy is on the `v2-refinement` branch. It was created from `I:\My-Sites\Budget`; that original folder has not been changed.
-
 Copy these runtime files together, preserving the `icons` folder:
 
 ```text
@@ -63,7 +61,7 @@ icons/apple-touch-icon.png
 Or run the included installer from this folder, specifying the destination explicitly. It backs up any replaced runtime files, preserves `.git`, and leaves other destination files alone:
 
 ```powershell
-.\scripts\install-v2.ps1 -Destination 'I:\My-Sites\Budget'
+.\scripts\install-v2.ps1 -Destination '<deployment-folder>'
 ```
 
 The first v2 deployment replaces v1's service worker. If the installed app still shows v1, close every Budget window and reopen it while online. Updates apply after closing all Budget windows and reopening the app. Increment the revision in `sw.js` whenever publishing changed runtime assets.
@@ -77,12 +75,6 @@ npm run check
 
 The tests cover money, repeating order, fading, migration, storage failures, editing, multiple items, Undo, reset, cross-window conflicts and service-worker behavior. Interaction tests use a small DOM fixture; they do not prove browser layout or iOS behavior.
 
-On this restricted Windows workspace Node requires `--preserve-symlinks --preserve-symlinks-main` when running files beneath the OneDrive directory. For example:
-
-```powershell
-node --preserve-symlinks --preserve-symlinks-main --test tests/*.test.js
-```
-
-Before publishing, review on an iPhone: setup, long names and large amounts, the keyboard and bottom-sheet scrolling, safe areas, Add to Home Screen, background/resume across midnight, reset confirmation and Undo, and reopening offline. The browser preview has been checked in light and dark modes, including the phone-size layout and blurred footer while scrolling. Installation, offline reopening, and rendering/performance on an actual iPhone remain unverified.
+Before publishing, check setup, long names and large amounts, keyboard and sheet scrolling, safe areas, Home Screen installation, resuming after midnight, reset and Undo, and offline reopening on an iPhone.
 
 `3.html` is the unchanged historical prototype and is not part of v2 or its offline cache.
