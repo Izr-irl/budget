@@ -86,6 +86,52 @@ test('name suggestions update while typing and selecting one does not save the f
   assert.equal(a.$('editor-dialog').open, true);
   assert.deepEqual(a.saved(), original());
 });
+test('a touch selects a suggestion before any synthetic click, in setup and in the editor', async () => {
+  for (const setup of [true, false]) {
+    const a = app(setup ? null : original());
+    if (!setup) await a.$('day-1').querySelector('button').click();
+    const input = setup ? a.$('setup-name') : a.$('entry-fields').querySelector('.entry-name');
+    input.value = setup ? 'Sal' : 'Net';
+    await input.fire('input');
+    const popup = input.parentElement.querySelector('.name-suggestions');
+    const target = popup.children[0].querySelector('mark');
+    const start = { identifier: 1, clientX: 100, clientY: 100 };
+    const end = { ...start, clientY: 106 };
+    let prevented = false;
+    await popup.fire('touchstart', { target, touches: [start] });
+    await popup.fire('touchmove', { target, touches: [end] });
+    await popup.fire('touchend', {
+      target, touches: [], changedTouches: [end], cancelable: true,
+      preventDefault: () => { prevented = true; }
+    });
+    assert.equal(prevented, true);
+    assert.equal(input.value, setup ? 'Salary' : 'Netflix');
+    assert.equal(popup.hidden, true);
+    assert.equal(a.$(setup ? 'setup-dialog' : 'editor-dialog').open, true);
+    assert.deepEqual(a.saved(), setup ? null : original());
+  }
+});
+
+test('scrolling or cancelling a touch over suggestions does not choose one', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  const input = a.$('entry-fields').querySelector('.entry-name');
+  input.value = 'Net';
+  await input.fire('input');
+  const popup = input.parentElement.querySelector('.name-suggestions');
+  const target = popup.children[0];
+  const start = { identifier: 1, clientX: 100, clientY: 100 };
+  for (const cancelWith of ['touchmove', 'scroll', 'touchcancel']) {
+    let prevented = false;
+    const preventDefault = () => { prevented = true; };
+    await popup.fire('touchstart', { target, touches: [start], preventDefault });
+    await popup.fire(cancelWith, { target, touches: [{ ...start, clientY: 145 }], preventDefault });
+    await popup.fire('touchend', { target, touches: [], changedTouches: [start], cancelable: true, preventDefault });
+    assert.equal(prevented, false);
+    assert.equal(input.value, 'Net');
+    assert.equal(popup.hidden, false);
+  }
+});
 test('keyboard selection supports arrows, Enter, and Escape without submitting or closing the sheet', async () => {
   const a = app();
   await a.$('day-1').querySelector('button').click();

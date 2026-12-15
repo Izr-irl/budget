@@ -224,7 +224,9 @@ function attachNameAutocomplete(input, incomeOnly = false) {
   input.setAttribute('autocorrect', 'off');
   let matches = [];
   let activeIndex = -1;
+  let pendingTap = null;
   const close = () => {
+    pendingTap = null;
     popup.hidden = true;
     activeIndex = -1;
     input.setAttribute('aria-expanded', 'false');
@@ -254,9 +256,42 @@ function attachNameAutocomplete(input, incomeOnly = false) {
     popup.children[index].scrollIntoView({ block: 'nearest' });
   };
   const choose = index => {
+    if (popup.hidden || index < 0 || index >= matches.length) return;
     input.value = matches[index];
     close();
   };
+
+  // Select on touch release before a synthetic click can blur the field.
+  // Leave touch movement to the browser so the suggestions can scroll.
+  const tapSlop = 12;
+  const movedTooFar = (touch, start) => Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > tapSlop;
+  const cancelTap = () => { pendingTap = null; };
+  popup.addEventListener('touchstart', event => {
+    cancelTap();
+    if (popup.hidden || event.touches.length !== 1) return;
+    const option = event.target.closest('.name-suggestion');
+    const index = [...popup.children].indexOf(option);
+    if (index < 0) return;
+    const touch = event.touches[0];
+    pendingTap = { index, id: touch.identifier, x: touch.clientX, y: touch.clientY };
+  }, { passive: true });
+  popup.addEventListener('touchmove', event => {
+    if (!pendingTap) return;
+    const touch = event.touches[0];
+    if (event.touches.length !== 1 || touch.identifier !== pendingTap.id || movedTooFar(touch, pendingTap)) cancelTap();
+  }, { passive: true });
+  popup.addEventListener('scroll', cancelTap, { passive: true });
+  popup.addEventListener('touchcancel', cancelTap, { passive: true });
+  popup.addEventListener('touchend', event => {
+    const tap = pendingTap;
+    cancelTap();
+    if (!tap || event.touches.length) return;
+    const touch = [...event.changedTouches].find(point => point.identifier === tap.id);
+    if (!touch || movedTooFar(touch, tap)) return;
+    if (event.cancelable) event.preventDefault();
+    choose(tap.index);
+  }, { passive: false });
+
   const refresh = () => {
     activeNameAutocomplete?.close();
     const existing = Object.values(plan?.entries || {}).flat().filter(item => !incomeOnly || item.cents >= 0).map(item => item.name);
@@ -276,9 +311,9 @@ function attachNameAutocomplete(input, incomeOnly = false) {
         match.textContent = name.slice(at, at + query.length);
         option.append(document.createTextNode(name.slice(0, at)), match, document.createTextNode(name.slice(at + query.length)));
       } else option.textContent = name;
-      // Keep input focus and the keyboard while selecting a suggestion.
-      option.addEventListener('pointerdown', event => event.preventDefault());
-      option.addEventListener('click', () => choose(index));
+      // Keep the text field focused and suppress the surrounding label's default action.
+      option.addEventListener('mousedown', event => event.preventDefault());
+      option.addEventListener('click', event => { event.preventDefault(); choose(index); });
       popup.append(option);
     });
     popup.hidden = false;
