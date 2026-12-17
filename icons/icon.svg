@@ -12,7 +12,7 @@
     <linearGradient id="rim" x2=".5" y2="1">
       <stop stop-color="#efffff"/><stop offset=".7" stop-color="#80f6de"/><stop offset="1" stop-color="#34c8bb"/>
     </linearGradient>
-    <path id="euro" d="M58 7 55 15 C51 12 46 10 40 10 C29 10 21 16 18 26 H51 L49 32 H17 C16.7 34 16.7 37 17 39 H47 L45 45 H18 C21 56 29 62 40 62 C47 62 52 60 57 56 L60 64 C54 68 47 70 40 70 C23 70 12 60 9 45 H3 V39 H8 C7.7 37 7.7 34 8 32 H3 V26 H9 C12 11 23 2 40 2 C47 2 53 4 58 7 Z"/>
+    <path id="euro" d="M38.302 -46.182 A60 60 0 0 0 -58.095 -15 H-67.266 L-71.511 -5 H-59.791 A60 60 0 0 0 -59.791 5 H-75.755 L-80 15 H-58.095 A60 60 0 0 0 38.302 46.182 V32.139 A50 50 0 0 1 -47.697 15 H18.292 L22.537 5 H-49.749 A50 50 0 0 1 -49.749 -5 H26.782 L31.027 -15 H-47.697 A50 50 0 0 1 38.302 -32.139 Z"/>
   </defs>
   <rect width="512" height="512" fill="url(#sky)"/>
   <g transform="translate(256 256) rotate(-23)">
@@ -22,9 +22,9 @@
       <circle r="193" fill="url(#rim)" stroke="#a3ffea" stroke-width="4"/>
       <circle r="172" fill="url(#face)" stroke="#138b87" stroke-width="5"/>
       <circle r="165" fill="none" stroke="#dcfff8" stroke-opacity=".7" stroke-width="3"/>
-      <g transform="scale(3.12) translate(-32 -36)">
-        <use xlink:href="#euro" y="1.5" fill="#b9fff2"/>
-        <use xlink:href="#euro" fill="#06494d" stroke="#06494d" stroke-linejoin="round" stroke-width="1.4"/>
+      <g transform="scale(1.76) translate(20 0)">
+        <use xlink:href="#euro" y="2.6" fill="#b9fff2"/>
+        <use xlink:href="#euro" fill="#06494d"/>
       </g>
     </g>
   </g>

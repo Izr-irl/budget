@@ -19,10 +19,12 @@ On an iPhone, open the deployed app in Safari and choose Add to Home Screen. Aft
 - Tap a day to edit it, or tap the signed amount under a name to edit the amount directly. The right-hand figure is the running balance.
 - Swipe a populated day left for Move and Add. Hold and drag to another day to move an item. On days with multiple items, choose which one to move. The monthly payday stays fixed.
 - Swipe the editor down from the top of its scroll range to keep an unfinished draft locally. Reopen that day to continue. Only Save changes the budget. The keyboard's Done button dismisses the keypad.
-- Today jumps to the current date. Settings contains Appearance, Reset and the installed version. Appearance offers five accents and light, dark or system mode. Where supported, enable coin tilt for the current session. Reduced motion stops the coin and colour animations.
+- Today jumps to the current date. Settings contains Appearance, Reset and the installed version. Appearance offers five accents and light, dark or system mode. Reduced motion stops the coin and colour animations.
 - The accent fades to neutral as the balance falls. Negative balances use a muted red scale.
 - Reset keeps one local recovery copy. Restore previous plan remains available in Settings after Undo expires. Reset and Restore clear unfinished edits. Clearing website data removes local copies.
 - Names autocomplete from recurring payments and your saved entries. Amounts are stored in cents.
+
+The euro outline follows the construction diagram in the [ECB's How the euro became our money](https://www.ecb.europa.eu/pub/pdf/other/euro_became_our_moneyen.pdf#page=12). The reverse uses open coastline strokes centred on the euro area.
 
 ## Existing iPhone budgets
 
@@ -36,14 +38,19 @@ Safari website data is device-local. There is no import/export interface.
 
 ## Deploy the files
 
-Copy these runtime files together, preserving the `icons` folder:
+Copy these files together, preserving the `icons` and `fonts` folders. DM Sans and Manrope are served locally with their SIL Open Font Licences.
 
 ```text
 index.html
 app.css
 app.js
 budget.js
+coin.js
 names.js
+fonts/dmsans.woff2
+fonts/manrope.woff2
+fonts/dmsans-OFL.txt
+fonts/manrope-OFL.txt
 sw.js
 manifest.json
 icons/icon.svg

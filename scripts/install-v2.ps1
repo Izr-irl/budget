@@ -10,7 +10,8 @@ if ($targetDirectory -eq $sourceDirectory) { throw 'Choose the deployment folder
 if (-not (Test-Path -LiteralPath $targetDirectory -PathType Container)) { throw 'The destination folder must already exist.' }
 
 $runtimeFiles = @(
-    'index.html', 'app.css', 'app.js', 'budget.js', 'names.js', 'sw.js', 'manifest.json',
+    'fonts/dmsans.woff2', 'fonts/manrope.woff2', 'fonts/dmsans-OFL.txt', 'fonts/manrope-OFL.txt',
+    'index.html', 'app.css', 'app.js', 'coin.js', 'budget.js', 'names.js', 'sw.js', 'manifest.json',
     'icons/icon.svg', 'icons/icon-192x192.png', 'icons/icon-512x512.png', 'icons/apple-touch-icon.png'
 )
 foreach ($relativePath in $runtimeFiles) {

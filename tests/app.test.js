@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
 import * as budget from '../budget.js';
+import { mountCoin, flickVelocity, advanceSpin } from '../coin.js';
 import * as names from '../names.js';
 import { Element, createDocument } from './dom-fixture.js';
 
@@ -17,59 +18,41 @@ function app(initial = original(), raw = false, initialLegacy = null, runtime = 
   const storage = { removeItem: key => values.delete(key), getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
   const document = createDocument(html);
   const window = new Element('window');
-  const context = { ...budget, ...names, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
+  const context = { mountCoin, ...budget, ...names, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
   vm.runInNewContext(script, context);
   return {document, storage, window, $:id=>document.getElementById(id), saved:()=>JSON.parse(storage.getItem(budget.DATA_KEY))};
 }
 const submit = node => node.fire('submit');
 
-test('a coin swipe spins in the gesture direction and ignores taps, cancelled swipes and reduced motion', async () => {
-  const reducedMotion = { matches: false };
-  const a = app(original(), false, null, { matchMedia: () => reducedMotion });
-  const coin = a.$('overview-coin');
-  const spins = [];
-  coin.setPointerCapture = () => {};
-  a.$('coin-flick').animate = (frames, options) => spins.push({ end: frames[1].transform, ...options });
-
-  const start = { pointerId: 1, isPrimary: true, button: 0, clientX: 100, clientY: 100, timeStamp: 0 };
-  const release = async (clientX, clientY, timeStamp) => coin.fire('pointerup', { ...start, clientX, clientY, timeStamp });
-  await coin.fire('pointerdown', start);
-  await release(180, 100, 50);
-  await coin.fire('pointerdown', start);
-  await release(20, 100, 120);
-  await coin.fire('pointerdown', start);
-  await release(100, 180, 120);
-
-  await coin.fire('pointerdown', start);
-  await release(103, 102, 90);
-  await coin.fire('pointerdown', start);
-  await coin.fire('pointercancel', start);
-  await release(180, 100, 50);
-  reducedMotion.matches = true;
-  await coin.fire('pointerdown', start);
-  await release(180, 100, 50);
-
-  assert.deepEqual(spins.map(spin => spin.end), [
-    'rotate3d(0, 1, 0, 720deg)', 'rotate3d(0, -1, 0, 360deg)', 'rotate3d(-1, 0, 0, 360deg)'
-  ]);
-  assert.ok(spins[0].duration > spins[1].duration);
-  assert.equal(spins[0].composite, 'add');
+test('install icon uses the same vector euro as the rotating coin', async () => {
+  const icon = await readFile(new URL('../icons/icon.svg', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../coin.js', import.meta.url), 'utf8');
+  const outline = icon.match(/<path id="euro" d="([^"]+)"/)[1];
+  assert.ok(source.includes(outline));
 });
 
-test('strike position changes coin roll while faster flicks increase angular velocity', async () => {
-  const a = app(original(), false, null, { matchMedia: () => ({matches:false}) });
-  const coin = a.$('overview-coin');
-  coin.getBoundingClientRect = () => ({top:0,left:0,width:100,height:100});
-  coin.setPointerCapture = () => {};
-  const spins = [];
-  a.$('coin-flick').animate = (frames, options) => spins.push({ end: frames[1].transform, ...options });
-  for (const [y, duration] of [[25,150],[25,125],[75,125]]) {
-    await coin.fire('pointerdown', {pointerId:1,isPrimary:true,button:0,clientX:20,clientY:y,timeStamp:0});
-    await coin.fire('pointerup', {pointerId:1,clientX:80,clientY:y,timeStamp:duration});
-  }
-  assert.ok(spins[1].duration < spins[0].duration);
-  assert.match(spins[1].end, /, 0\.5,/);
-  assert.match(spins[2].end, /, -0\.5,/);
+test('coin flicks follow swipe speed and direction, with roll from off-centre strikes', () => {
+  assert.deepEqual(flickVelocity(5, 5, 10, 0, 0), [0,0,0]);
+  const slow = flickVelocity(60,0,150,0,-.5);
+  const fast = flickVelocity(60,0,125,0,-.5);
+  assert.ok(fast[1] > slow[1] && slow[1] > 0);
+  assert.equal(fast[2], -flickVelocity(60,0,125,0,.5)[2]);
+  assert.ok(flickVelocity(-80,0,120,0,0)[1] < 0);
+  assert.ok(flickVelocity(0,80,120,0,0)[0] < 0);
+});
+
+test('coin drag integrates to the same arbitrary angle at 30, 60 and 120 fps', () => {
+  const turn = hz => {
+    const velocity = flickVelocity(80,0,120,0,0);
+    let angle = 0;
+    for (let i=0; i<5*hz; i++) angle += advanceSpin(velocity, 1/hz);
+    assert.equal(velocity[1], 0);
+    return angle;
+  };
+  const total = turn(60);
+  assert.ok(total > 260 && total < 270);
+  assert.ok(Math.abs(total - turn(30)) < .01);
+  assert.ok(Math.abs(total - turn(120)) < .01);
 });
 
 test('moving an item appends to the destination and Undo restores both days', async () => {

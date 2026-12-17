@@ -16,7 +16,7 @@ function worker(scope = 'https://example.test/Budget/') {
   const context = {
     URL, Response,
     self: { registration: { scope }, location: { origin: new URL(scope).origin }, clients: { claim: async () => claimed++ }, skipWaiting: () => skipped++, addEventListener: (name, listener) => { listeners[name] = listener; } },
-    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r30`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
+    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r34`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
     fetch: async () => { fetched++; throw new Error('Offline'); }
   };
   vm.runInNewContext(source, context);
@@ -91,6 +91,10 @@ test('every application module is cached offline and included by the deployment 
   const installer = await readFile(new URL('../scripts/install-v2.ps1', import.meta.url), 'utf8');
   const scope = 'https://example.test/Budget/';
   const modules = [new URL('app.js', scope).href];
+  const css = await readFile(new URL('../app.css', import.meta.url), 'utf8');
+  for (const [, font] of css.matchAll(/url\(["']?([^"')]+\.woff2)/g)) {
+    assert.ok(w.added.includes(new URL(font, scope).href), font + ' is missing from the offline cache');
+  }
   const visited = new Set();
   while (modules.length) {
     const url = modules.pop();

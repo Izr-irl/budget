@@ -1,121 +1,13 @@
 import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, validatePlan, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
 import { NAME_SUGGESTIONS, suggestNames } from './names.js';
+import { mountCoin } from './coin.js';
 
 const $ = id => document.getElementById(id);
 
-const coinRotor = $('coin-rotor');
-const coinFacets = 48;
-for (let index = 0; index < coinFacets; index++) {
-  const facet = document.createElement('span');
-  facet.className = 'coin-facet';
-  facet.style.setProperty('--facet-angle', `${index * 360 / coinFacets}deg`);
-  coinRotor.append(facet);
-}
-
-const coin = $('overview-coin');
-const coinFlick = $('coin-flick');
 const coinReduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let coinIdleAnimation;
-let coinSwipe = null;
-let coinVisible = true;
-let tiltEnabled = false;
-let tiltOrigin;
-function tiltCoin({ beta, gamma }) {
-  if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return;
-  tiltOrigin ??= { beta, gamma };
-  const shift = delta => Math.max(-35, Math.min(35, delta * 1.5)) + '%';
-  coin.style.setProperty('--tilt-x', shift(gamma - tiltOrigin.gamma));
-  coin.style.setProperty('--tilt-y', shift(tiltOrigin.beta - beta));
-}
-function syncMotion() {
-  const running = coinVisible && !document.hidden && !coinReduceMotion.matches;
-  for (const animation of coin.getAnimations?.({ subtree: true }) || []) {
-    if (running) animation.play();
-    else animation.pause();
-  }
-  window.removeEventListener?.('deviceorientation', tiltCoin);
-  if (running && tiltEnabled) window.addEventListener('deviceorientation', tiltCoin);
-  else {
-    tiltOrigin = null;
-    coin.style.setProperty('--tilt-x', '0%');
-    coin.style.setProperty('--tilt-y', '0%');
-  }
-  $('tilt').hidden = !window.DeviceOrientationEvent || coinReduceMotion.matches;
-}
-if (window.IntersectionObserver) {
-  new window.IntersectionObserver(([entry]) => {
-    coinVisible = entry.isIntersecting;
-    syncMotion();
-  }).observe(coin);
-}
-document.addEventListener('visibilitychange', syncMotion);
-$('tilt').addEventListener('click', async () => {
-  errorAt('tilt-error');
-  try {
-    const sensor = window.DeviceOrientationEvent;
-    if (!tiltEnabled && sensor.requestPermission && await sensor.requestPermission() !== 'granted') throw new Error();
-    tiltEnabled = !tiltEnabled;
-    $('tilt').setAttribute('aria-pressed', String(tiltEnabled));
-    $('tilt').textContent = tiltEnabled ? 'Coin tilt on' : 'Coin tilt off';
-    syncMotion();
-  } catch { errorAt('tilt-error', 'Motion access unavailable.'); }
-});
+const coin = $('overview-coin');
+const renderer = mountCoin(coin, coinReduceMotion);
 
-function updateCoinMotion() {
-  if (coinReduceMotion.matches) {
-    coinSwipe = null;
-    coinIdleAnimation?.cancel();
-    coinIdleAnimation = undefined;
-    syncMotion();
-    coinFlick.getAnimations?.().forEach(animation => animation.cancel());
-    return;
-  }
-  // Use explicit keyframes and the same animation API as the swipe.
-  coinIdleAnimation = coinRotor.animate?.([
-    { transform: 'rotateX(18deg) rotateY(-27deg) rotateZ(-14deg)' },
-    { transform: 'rotateX(378deg) rotateY(693deg) rotateZ(346deg)' }
-  ], { duration: 54000, iterations: Infinity });
-  syncMotion();
-}
-updateCoinMotion();
-coinReduceMotion.addEventListener?.('change', updateCoinMotion);
-
-coin.addEventListener('pointerdown', event => {
-  if (!event.isPrimary || event.button !== 0 || coinReduceMotion.matches || !coinFlick.animate) return;
-  coinSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
-  coin.setPointerCapture(event.pointerId);
-});
-
-coin.addEventListener('pointerup', event => {
-  if (coinSwipe?.id !== event.pointerId) return;
-  const { x, y, time } = coinSwipe;
-  coinSwipe = null;
-  if (coinReduceMotion.matches) return;
-  const dx = event.clientX - x;
-  const dy = event.clientY - y;
-  const distance = Math.hypot(dx, dy);
-  if (distance < 14) return;
-
-  const speed = distance / Math.max(1, event.timeStamp - time);
-  // Offset from the centre adds torque around the face normal.
-  const rect = coin.getBoundingClientRect?.();
-  const roll = rect?.width ? ((x - rect.left - rect.width / 2) * dy -
-    (y - rect.top - rect.height / 2) * dx) / (distance * rect.width / 2) : 0;
-  const axis = [-dy / distance, dx / distance, roll].join(', ');
-  const momentum = Math.min(3, speed) * Math.hypot(1, roll);
-  const turns = Math.min(4, Math.max(1, Math.round(1.3 * momentum)));
-  const duration = turns * 1200 / (0.55 + momentum);
-  coinFlick.animate([
-    { transform: `rotate3d(${axis}, 0deg)` },
-    { transform: `rotate3d(${axis}, ${360 * turns}deg)` }
-  ], { duration, easing: 'cubic-bezier(.15, .55, .3, 1)', composite: 'add' });
-});
-
-for (const eventName of ['pointercancel', 'lostpointercapture']) {
-  coin.addEventListener(eventName, event => {
-    if (coinSwipe?.id === event.pointerId) coinSwipe = null;
-  });
-}
 const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
 const money = cents => currency.format(cents / 100);
 const signedMoney = cents => `${cents < 0 ? '−' : '+'}${money(Math.abs(cents))}`;
@@ -204,6 +96,7 @@ function paintAppearance() {
   const dark = appearanceChoice === 'dark' || (appearanceChoice === 'system' && systemAppearance.matches);
   document.documentElement.dataset.appearance = appearanceChoice;
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  renderer?.refresh();
   document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', dark ? '#0f1916' : '#f6faf8'));
   for (const choice of ['light', 'dark', 'system']) {
     $('appearance-' + choice).setAttribute('aria-pressed', String(choice === appearanceChoice));
@@ -214,6 +107,7 @@ function paintAppearance() {
 const palette = { Teal: 189, Blue: 245, Violet: 295, Gold: 85, Green: 150 };
 function paintAccent(name) {
   document.documentElement.style.setProperty('--theme-hue', String(palette[name]));
+  renderer?.refresh();
   for (const button of $('accents').children) button.setAttribute('aria-pressed', String(button.dataset.name === name));
 }
 for (const [name, hue] of Object.entries(palette)) {
@@ -337,6 +231,8 @@ function render(animate = false) {
   const decimals = document.createElement('span');
   decimals.textContent = formatted.slice(decimalIndex);
   $('final-balance').replaceChildren(big, decimals);
+  // Reserve space beside the coin for the sign and extra digits beyond €9,999.
+  $('final-balance').style.setProperty('--balance-scale', String(7 / Math.max(7, decimalIndex + 1)));
   $('final-balance').classList.toggle('negative', summary.balance < 0);
   $('footer-balance').textContent = money(summary.balance);
   $('footer-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';

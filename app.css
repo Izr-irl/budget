@@ -1,5 +1,19 @@
+@font-face {
+  font-family: "DM Sans";
+  src: url("./fonts/dmsans.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Manrope";
+  src: url("./fonts/manrope.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
 :root {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-ui: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Manrope", var(--font-ui);
+  font-family: var(--font-ui);
   font-size: 16px;
   font-synthesis: none;
   color-scheme: light;
@@ -30,7 +44,9 @@
   --control: oklch(0.94997 0.01162 calc(var(--theme-hue) - 18));
   --field: oklch(0.97153 0.0066 calc(var(--theme-hue) - 20));
   --accent: var(--primary);
-  --coin-stroke: oklch(0.52 0.095 var(--theme-hue) / 0.36);
+  --coin-stroke: oklch(0.48 0.112 var(--theme-hue) / 0.54);
+  --coin-shine: oklch(0.74 0.14 var(--theme-hue) / 0.18);
+  --coin-glint: oklch(0.97 0.035 var(--theme-hue) / 0.82);
   --danger: oklch(0.48334 0.15064 var(--danger-hue));
   --error-bg: oklch(0.96777 0.01664 calc(var(--danger-hue) - 8));
   --selection: oklch(0.94258 0.02177 calc(var(--theme-hue) - 13));
@@ -42,23 +58,16 @@
   --shadow: oklch(0.28493 0.04416 calc(var(--theme-hue) - 14) / 0.13);
   --backdrop: oklch(0.23739 0.03611 calc(var(--theme-hue) - 16) / 0.4);
 
-  --glass-fallback: oklch(0.98545 0.00821 calc(var(--theme-hue) - 23) / 0.95);
-  --glass: oklch(1 0 var(--theme-hue) / 0.16);
-  --glass-veil: oklch(0.99541 0.00656 calc(var(--theme-hue) - 20) / 0.24);
-  --glass-text-shadow: oklch(1 0 var(--theme-hue) / 0.55);
-  --glass-reflection: oklch(1 0 var(--theme-hue) / 0.3);
-  --glass-reflection-tail: oklch(1 0 var(--theme-hue) / 0.08);
-  --glass-contact-shadow: oklch(0 0 var(--theme-hue) / 0.07);
-  --glass-inner-highlight: oklch(1 0 var(--theme-hue) / 0.55);
-  --glass-inner-shadow: oklch(0 0 var(--theme-hue) / 0.12);
-  --glass-veil-highlight: oklch(1 0 var(--theme-hue) / 0.55);
-  --glass-veil-edge: oklch(1 0 var(--theme-hue) / 0.18);
-  --glass-veil-shadow: oklch(0.23278 0.0369 calc(var(--theme-hue) - 15) / 0.06);
-  --glass-rim-start: oklch(1 0 var(--theme-hue) / 0.95);
-  --glass-rim-shoulder: oklch(1 0 var(--theme-hue) / 0.4);
-  --glass-rim-middle: oklch(1 0 var(--theme-hue) / 0.05);
-  --glass-rim-low: oklch(1 0 var(--theme-hue) / 0.04);
-  --glass-rim-end: oklch(1 0 var(--theme-hue) / 0.7);
+  --glass: oklch(0.99 0.006 var(--theme-hue) / 0.24);
+  --glass-core: oklch(1 0 var(--theme-hue) / 0.16);
+  --glass-shoulder: oklch(1 0 var(--theme-hue) / 0.36);
+  --glass-highlight: oklch(1 0 var(--theme-hue) / 0.93);
+  --glass-edge: oklch(1 0 var(--theme-hue) / 0.48);
+  --glass-shadow: oklch(0.2 0.045 var(--theme-hue) / 0.16);
+  --glass-contact: oklch(0.2 0.04 var(--theme-hue) / 0.11);
+  --glass-button: oklch(1 0 var(--theme-hue) / 0.38);
+  --glass-pressed: oklch(1 0 var(--theme-hue) / 0.66);
+  --glass-text-shadow: oklch(1 0 var(--theme-hue) / 0.6);
 
   --day-lightness-empty: 0.91;
   --day-lightness-full: 0.85;
@@ -82,7 +91,9 @@
   --control: oklch(0.3272 0.03224 calc(var(--theme-hue) - 17));
   --field: oklch(0.29498 0.02786 calc(var(--theme-hue) - 19));
   --accent: oklch(0.84235 0.09094 calc(var(--theme-hue) - 8));
-  --coin-stroke: oklch(0.78 0.1 var(--theme-hue) / 0.34);
+  --coin-stroke: oklch(0.8 0.12 var(--theme-hue) / 0.54);
+  --coin-shine: oklch(0.85 0.09 var(--theme-hue) / 0.16);
+  --coin-glint: oklch(0.97 0.045 var(--theme-hue) / 0.76);
   --danger: oklch(0.84218 0.09004 calc(var(--danger-hue) - 5));
   --error-bg: oklch(0.2831 0.04565 calc(var(--danger-hue) - 25));
   --selection: oklch(0.38386 0.05028 calc(var(--theme-hue) - 14));
@@ -94,16 +105,16 @@
   --shadow: oklch(0 0 var(--theme-hue) / 0.35);
   --backdrop: oklch(0 0 var(--theme-hue) / 0.6);
 
-  --glass-fallback: oklch(0.26976 0.03036 calc(var(--theme-hue) - 21) / 0.96);
-  --glass: oklch(0.20246 0.01581 calc(var(--theme-hue) - 6) / 0.25);
-  --glass-veil: oklch(0.18682 0.02018 calc(var(--theme-hue) - 14) / 0.32);
-  --glass-text-shadow: oklch(0 0 var(--theme-hue) / 0.45);
-  --glass-reflection: oklch(0.98051 0.02734 calc(var(--theme-hue) - 12) / 0.12);
-  --glass-shadow: oklch(0 0 var(--theme-hue) / 0.4);
-  --glass-contact-shadow: oklch(0 0 var(--theme-hue) / 0.25);
-  --glass-veil-highlight: oklch(1 0 var(--theme-hue) / 0.22);
-  --glass-veil-edge: oklch(1 0 var(--theme-hue) / 0.08);
-  --glass-veil-shadow: var(--glass-inner-shadow);
+  --glass: oklch(0.22 0.016 var(--theme-hue) / 0.36);
+  --glass-core: oklch(0.36 0.015 var(--theme-hue) / 0.19);
+  --glass-shoulder: oklch(0.94 0.025 var(--theme-hue) / 0.1);
+  --glass-highlight: oklch(1 0 var(--theme-hue) / 0.54);
+  --glass-edge: oklch(1 0 var(--theme-hue) / 0.18);
+  --glass-shadow: oklch(0 0 var(--theme-hue) / 0.38);
+  --glass-contact: oklch(0 0 var(--theme-hue) / 0.29);
+  --glass-button: oklch(0.93 0.02 var(--theme-hue) / 0.09);
+  --glass-pressed: oklch(0.95 0.02 var(--theme-hue) / 0.18);
+  --glass-text-shadow: oklch(0 0 var(--theme-hue) / 0.55);
 
   --day-lightness-empty: 0.28;
   --day-lightness-full: 0.43;
@@ -182,6 +193,10 @@ h3,
 p {
   margin: 0;
 }
+h1, h2, h3, .hero-balance, .totals strong, .day-balance, .day-date, .day-net,
+.footer-summary strong, input[inputmode="decimal"] {
+  font-family: var(--font-display);
+}
 h2 {
   font-size: 1.65rem;
   font-weight: 600;
@@ -224,7 +239,7 @@ h3 {
 }
 .overview-coin {
   --coin-size: clamp(7rem, 34vw, 11rem);
-  --coin-depth: calc(var(--coin-size) * 0.085);
+  height: var(--coin-size);
   position: absolute;
   top: calc(40px + env(safe-area-inset-top));
   right: calc(28px + max(20px, env(safe-area-inset-right)));
@@ -240,75 +255,6 @@ h3 {
 .overview-coin:active {
   cursor: grabbing;
 }
-.coin-scene {
-  position: absolute;
-  inset: 0;
-  perspective-origin: calc(50% + var(--tilt-x, 0%)) calc(50% + var(--tilt-y, 0%));
-  perspective: calc(var(--coin-size) * 4);
-  pointer-events: none;
-  z-index: -1;
-}
-.coin-flick,
-.coin-rotor {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-.coin-rotor {
-  transform: rotateX(18deg) rotateY(-27deg) rotateZ(-14deg);
-}
-.coin-face,
-.coin-facet {
-  position: absolute;
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-}
-.coin-face {
-  inset: 0;
-  display: grid;
-  place-items: center;
-  border: 0.8px solid currentColor;
-  border-radius: 50%;
-}
-.coin-face::before {
-  content: "";
-  position: absolute;
-  inset: 8%;
-  border: 0.8px solid currentColor;
-  border-radius: inherit;
-}
-.coin-symbol {
-  width: calc(var(--coin-size) * 0.32);
-  height: calc(var(--coin-size) * 0.36);
-  stroke-width: 0.8px;
-  /* Keep the optical offset proportional to the coin. */
-  position: relative;
-  left: calc(var(--coin-size) * -0.01275);
-  top: calc(var(--coin-size) * -0.01275);
-}
-.coin-front {
-  transform: translateZ(calc(var(--coin-depth) / 2));
-}
-.coin-back {
-  transform: rotateY(180deg) translateZ(calc(var(--coin-depth) / 2));
-}
-.coin-back .coin-symbol {
-  width: calc(var(--coin-size) * 0.4);
-  height: calc(var(--coin-size) * 0.45);
-  left: 0;
-  top: 0;
-}
-.coin-facet {
-  /* The chord and apothem keep the 48 flat rim panels joined around the faces. */
-  inset: 50% auto auto 50%;
-  width: 6.54%;
-  height: var(--coin-depth);
-  border-inline-start: 0.6px solid currentColor;
-  border-block: 0.8px solid currentColor;
-  translate: -50% -50%;
-  transform: rotateZ(var(--facet-angle)) rotateX(90deg)
-    translateZ(calc(var(--coin-size) * 0.49893));
-}
 .topbar {
   min-height: 88px;
   display: flex;
@@ -316,8 +262,8 @@ h3 {
 }
 .topbar h1 {
   font-size: 1.65rem;
-  font-weight: 550;
-  letter-spacing: -1.3px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
 }
 .brand-mark {
   width: 40px;
@@ -356,17 +302,18 @@ h3 {
   font-size: 0.85rem;
 }
 .hero-balance {
-  font-size: clamp(2.6rem, 12.5vw, 4rem);
+  font-size: max(1.5rem, calc(min(13vw - 5px, 4.25rem) * var(--balance-scale, 1)));
   line-height: 1.15;
   padding: 2px 0;
-  letter-spacing: -0.055em;
-  font-weight: 500;
+  letter-spacing: -0.05em;
+  font-weight: 620;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .hero-balance span {
   font-size: 0.55em;
-  font-weight: 400;
+  letter-spacing: -0.035em;
+  font-weight: 500;
   color: var(--secondary);
 }
 .hero-balance.negative,
@@ -485,7 +432,7 @@ h3 {
   white-space: nowrap;
   font-size: 1rem;
   line-height: 1.4;
-  font-weight: 500;
+  font-weight: 550;
   letter-spacing: -0.25px;
   overflow-wrap: anywhere;
 }
@@ -568,7 +515,6 @@ h3 {
 .drop-target .day-row { outline: 3px solid var(--accent); outline-offset: -4px; }
 @media (prefers-reduced-motion: no-preference) {
   .day-row, .row-actions { transition: transform .18s ease-out; }
-  .coin-scene { transition: perspective-origin .12s linear; }
 }
 #item-title { overflow-wrap: anywhere; }
 #item-choices { margin: 16px 0; }
@@ -593,7 +539,6 @@ h3 {
   background: var(--swatch);
 }
 #accents [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
-#tilt { margin-bottom: 12px; }
 body:has(.settings-menu:not([hidden])) .toast { visibility: hidden; }
 #version { display: block; color: var(--muted); padding: 10px 12px; font-size: .75rem; }
 .setup-mark { border-radius: 23%; }
@@ -631,75 +576,53 @@ dialog.number-entry {
   border-radius: 999px;
   background: var(--clear);
   box-shadow:
-    0 8px 26px var(--shadow),
-    0 1px 5px var(--glass-contact-shadow),
-    inset 0 1px 1px var(--glass-inner-highlight),
-    inset 0 -1px 1px var(--glass-inner-shadow);
+    0 10px 24px -6px var(--glass-shadow),
+    0 2px 5px var(--glass-contact);
   z-index: 5;
 }
-.footer-backdrop {
+/* Keep both backdrop samples on siblings. The settings menu must be
+   able to extend outside the capsule, so only the material is rounded. */
+.bottom-bar::before,
+.footer-backdrop,
+.bottom-bar::after {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   border-radius: inherit;
   pointer-events: none;
-  background: var(--glass-fallback);
-  z-index: 0;
 }
-@supports (
-  (-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))
-) {
-  .footer-backdrop {
+.footer-backdrop {
+  background: var(--surface);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  /* A narrow, more saturated perimeter retains passing row boundaries. */
+  .bottom-bar::before {
+    content: "";
+    -webkit-backdrop-filter: blur(2px) saturate(125%);
+    backdrop-filter: blur(2px) saturate(125%);
     background: var(--glass);
-    -webkit-backdrop-filter: blur(12px) saturate(135%);
-    backdrop-filter: blur(12px) saturate(135%);
+  }
+  .footer-backdrop {
+    inset: 3px;
+    -webkit-backdrop-filter: blur(16px) saturate(105%);
+    backdrop-filter: blur(16px) saturate(105%);
+    background:
+      linear-gradient(110deg, var(--glass-shoulder), var(--clear) 53%),
+      var(--glass-core);
   }
 }
-.bottom-bar::before,
+/* Light from the upper left catches the shoulder and exits at the far lip. */
 .bottom-bar::after {
   content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-/* Thin material veil, with a bright shoulder and a darker lower meniscus. */
-.bottom-bar::before {
   z-index: 1;
   background:
-    linear-gradient(
-      125deg,
-      var(--glass-reflection),
-      var(--clear) 38%,
-      var(--clear) 65%,
-      var(--glass-reflection-tail)
-    ),
-    var(--glass-veil);
+    radial-gradient(ellipse 52% 32% at 19% 0%, var(--glass-shoulder), var(--clear)),
+    radial-gradient(ellipse 38% 22% at 83% 100%, var(--glass-shoulder), var(--clear));
   box-shadow:
-    inset 1px 1px 2px var(--glass-veil-highlight),
-    inset -1px -1px 2px var(--glass-veil-edge),
-    inset 0 -4px 8px var(--glass-veil-shadow);
-}
-/* Specular edge is a ring, so its highlights never wash over the controls. */
-.bottom-bar::after {
-  z-index: 3;
-  padding: 1.2px;
-  background: linear-gradient(
-    145deg,
-    var(--glass-rim-start),
-    var(--glass-rim-shoulder) 22%,
-    var(--glass-rim-middle) 43%,
-    var(--glass-rim-low) 62%,
-    var(--glass-rim-end)
-  );
-  -webkit-mask:
-    linear-gradient(var(--white) 0 0) content-box,
-    linear-gradient(var(--white) 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(var(--white) 0 0) content-box,
-    linear-gradient(var(--white) 0 0);
-  mask-composite: exclude;
+    inset 1px 1.5px 1px -0.5px var(--glass-highlight),
+    inset -1px -1.5px 1px -0.5px var(--glass-edge),
+    inset 0 0 0 1px var(--glass-edge),
+    inset 0 -4px 6px -2px var(--glass-contact),
+    inset 0 0 8px 1px var(--glass-shoulder);
 }
 .bottom-bar > .footer-summary,
 .footer-tools {
@@ -714,8 +637,21 @@ dialog.number-entry {
 }
 .footer-tools > button {
   height: 48px;
-  background: var(--surface);
-  color: var(--accent);
+  color: var(--ink);
+  background: var(--glass-button);
+  box-shadow:
+    inset 0 1px 1px var(--glass-edge),
+    inset 0 -1px 1px var(--glass-contact),
+    0 1px 3px var(--glass-contact);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .footer-tools > button {
+    transition: transform 260ms cubic-bezier(.2, 1.55, .4, 1), background-color 160ms;
+  }
+  .footer-tools > button:active {
+    transform: scale(.94);
+    transition-duration: 85ms;
+  }
 }
 #today-button {
   padding: 0 14px;
@@ -730,7 +666,10 @@ dialog.number-entry {
 }
 .footer-tools > button:active,
 #settings-button[aria-expanded="true"] {
-  background: var(--control);
+  background:
+    radial-gradient(ellipse at 50% 100%, var(--glass-edge), var(--clear) 75%),
+    var(--glass-pressed);
+  color: var(--accent);
 }
 .settings-menu {
   position: absolute;
@@ -767,21 +706,14 @@ dialog.number-entry {
 .bottom-bar .footer-summary {
   text-shadow: 0 1px 2px var(--glass-text-shadow);
 }
-:root[data-theme="dark"] .bottom-bar {
-  box-shadow:
-    0 8px 28px var(--glass-shadow),
-    0 1px 5px var(--glass-contact-shadow);
-}
-:root[data-theme="dark"] .bottom-bar::after {
-  opacity: 0.65;
-}
 .footer-summary {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
 .footer-summary > span {
-  font-size: 0.69rem;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--secondary);
 }
 .footer-summary strong {
@@ -1207,9 +1139,6 @@ body.modal-open {
     padding-top: 16px;
     padding-bottom: 34px;
   }
-  .hero-balance {
-    font-size: 4.25rem;
-  }
   .totals {
     gap: 36px;
   }
@@ -1226,6 +1155,15 @@ body.modal-open {
   }
 }
 @media (max-width: 359px) {
+  .bottom-bar {
+    gap: 8px;
+  }
+  #today-button {
+    padding: 0 10px;
+  }
+  .footer-summary strong {
+    font-size: 1.125rem;
+  }
   .app-shell {
     --flow-gap: 9px;
     --date-width: 1.8rem;
@@ -1265,8 +1203,8 @@ body.modal-open {
   .icon-button:hover {
     background: var(--control);
   }
-  .footer-tools button:hover {
-    background: var(--control);
+  .footer-tools > button:hover {
+    background: var(--glass-pressed);
   }
   .primary:hover {
     background: var(--primary-hover);
@@ -1276,7 +1214,11 @@ body.modal-open {
     color: var(--selection-ink);
   }
 }
-@media (prefers-reduced-transparency: reduce) {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .footer-tools > button {
+    background: var(--control);
+    box-shadow: none;
+  }
   .bottom-bar {
     background: var(--surface);
   }
@@ -1301,16 +1243,6 @@ body.modal-open {
     --muted: var(--ink);
     --secondary: var(--ink);
     --month-line: var(--line);
-  }
-  .bottom-bar {
-    background: var(--surface);
-  }
-  .bottom-bar .footer-backdrop {
-    display: none;
-  }
-  .bottom-bar::before,
-  .bottom-bar::after {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
