@@ -62,22 +62,11 @@
           <button type="button" id="appearance-button" aria-haspopup="dialog" aria-controls="appearance-dialog"><svg aria-hidden="true"><use href="#i-appearance"/></svg>Appearance</button>
           <button type="button" id="restore-button" hidden>Restore previous plan</button>
           <button type="button" id="reset-button" class="danger-text" aria-haspopup="dialog" aria-controls="confirm-dialog"><svg aria-hidden="true"><use href="#i-trash"/></svg>Reset plan</button>
-          <small id="version">Budget 2.1.1</small>
+          <small id="version">Budget 2.1.4</small>
         </div>
       </div>
     </footer>
   </div>
-  <dialog id="setup-dialog" class="sheet" aria-labelledby="setup-title">
-    <form id="setup-form">
-      <div class="sheet-handle" aria-hidden="true"></div><img class="setup-mark" alt="" src="./icons/icon.svg?v=2" width="72" height="72">
-      <h2 id="setup-title">Setup</h2>
-      <label class="field">Payday<select id="setup-payday" name="payDay" required></select></label>
-      <label class="field">Income name<input id="setup-name" name="name" type="text" placeholder="Salary" maxlength="100" autocomplete="off" required></label>
-      <label class="field">Income <span class="label-note">€</span><input id="setup-amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" required></label>
-      <p class="form-error" id="setup-error" role="alert" hidden></p>
-      <div class="sheet-actions"><button class="primary full-width" type="submit">Save <svg><use href="#i-arrow"/></svg></button></div>
-    </form>
-  </dialog>
   <dialog id="editor-dialog" class="sheet" aria-labelledby="editor-title">
     <form id="editor-form">
       <div class="sheet-handle" aria-hidden="true"></div><header class="sheet-header"><div class="editor-day"><h2 id="editor-title">Edit day</h2><p class="editor-context" id="editor-context"></p></div><button type="button" class="icon-button" id="editor-close" aria-label="Close editor"><svg><use href="#i-close"/></svg></button></header>
@@ -102,7 +91,8 @@
     <form id="payday-form">
       <h2 id="payday-title">Payday</h2>
       <label class="field">Day of month<select id="payday-value" name="payDay" required></select></label>
-      <label class="field">Pay amount <span class="label-note">(optional)</span><input id="payday-amount" name="amount" type="text" inputmode="decimal" placeholder="€0.00" autocomplete="off" aria-describedby="payday-error"></label>
+      <label class="field">Income name <span class="label-note">(optional)</span><input id="payday-name" name="name" type="text" placeholder="Pay" maxlength="100" autocomplete="off"></label>
+      <label class="field">Pay amount (€) <span class="label-note" id="payday-optional" hidden>(optional)</span><input id="payday-amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="payday-error"></label>
       <p class="form-error" id="payday-error" role="alert" hidden></p>
       <div class="confirm-actions"><button class="secondary" type="button" id="payday-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>
     </form>

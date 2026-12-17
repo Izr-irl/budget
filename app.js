@@ -53,7 +53,6 @@ let editorStale = false;
 let undoPlan = null;
 let toastTimer;
 let confirmationAction;
-let resetBeforePayday = null;
 let lastToday = new Date().getDate();
 let activeNameAutocomplete = null;
 let editorStartBalance = 0;
@@ -351,13 +350,11 @@ function render(animate = false) {
   }
 }
 
-for (const id of ['setup-payday', 'payday-value']) {
-  for (let day = 1; day <= 31; day++) {
-    const option = document.createElement('option');
-    option.value = day;
-    option.textContent = ordinal(day);
-    $(id).append(option);
-  }
+for (let day = 1; day <= 31; day++) {
+  const option = document.createElement('option');
+  option.value = day;
+  option.textContent = ordinal(day);
+  $('payday-value').append(option);
 }
 
 let revealedRow;
@@ -678,7 +675,7 @@ function attachNameAutocomplete(input, incomeOnly = false) {
   });
 }
 
-attachNameAutocomplete($('setup-name'), true);
+attachNameAutocomplete($('payday-name'), true);
 window.addEventListener('resize', () => activeNameAutocomplete?.position());
 window.visualViewport?.addEventListener('resize', () => activeNameAutocomplete?.position());
 
@@ -997,56 +994,57 @@ $('today-button').addEventListener('click', () => {
   requestAnimationFrame(settle);
 });
 
-function openPayday(previous) {
-  resetBeforePayday = previous;
-  $('payday-value').value = plan.payDay;
+function openPayday() {
+  const recovering = $('recovery-dialog').open;
+  const resetting = plan !== null && !recovering;
+  $('payday-value').value = resetting ? plan.payDay : 25;
+  $('payday-name').value = '';
   $('payday-amount').value = '';
+  $('payday-amount').required = !resetting;
+  $('payday-optional').hidden = !resetting;
+  $('payday-cancel').hidden = !plan && !recovering;
   errorAt('payday-error');
   openSheet('payday-dialog');
 }
 $('payday-cancel').addEventListener('click', () => closeSheet('payday-dialog'));
-$('payday-dialog').addEventListener('close', () => {
-  if (resetBeforePayday) toast('Plan reset', resetBeforePayday);
-  resetBeforePayday = null;
+$('payday-dialog').addEventListener('cancel', event => {
+  if ($('payday-cancel').hidden) event.preventDefault();
+});
+// Blurring the amount moves the dialog as the keypad closes. Keep the
+// tapped button under the pointer until the browser delivers its click.
+$('payday-form').addEventListener('pointerdown', event => {
+  if (event.target.closest('button') && document.activeElement === $('payday-amount')) event.preventDefault();
 });
 $('payday-form').addEventListener('submit', event => {
   event.preventDefault();
+  if (!$('payday-dialog').open) return;
+  const payDay = Number($('payday-value').value);
+  const name = $('payday-name').value.trim();
   const amount = $('payday-amount');
   const rawAmount = amount.value.trim();
-  let pay;
-  if (rawAmount) {
-    try {
-      const cents = moneyToCents(rawAmount);
+  const entries = {};
+  try {
+    if (rawAmount || name || amount.required) {
+      const cents = rawAmount ? moneyToCents(rawAmount) : 0;
       if (cents <= 0) throw new Error('Enter a pay amount greater than zero.');
-      pay = { id: newId(), name: 'Pay', cents };
-    } catch (error) {
-      errorAt('payday-error', error.message);
-      amount.focus();
-      return;
+      entries[payDay] = [{ id: newId(), name: name || 'Pay', cents }];
     }
-  }
-  try {
-    const payDay = Number($('payday-value').value);
-    const next = { ...plan, payDay };
-    if (pay) commit(updateDay(next, payDay, [pay], true));
-    else if (payDay !== plan.payDay) commit(next);
-    closeSheet('payday-dialog');
-  } catch (error) { errorAt('payday-error', error.message); }
-});
 
-$('setup-form').addEventListener('submit', event => {
-  event.preventDefault();
-  try {
-    const payDay = Number($('setup-payday').value);
-    const name = $('setup-name').value.trim();
-    const cents = moneyToCents($('setup-amount').value);
-    if (!name || cents <= 0) throw new Error('Enter an income name and an amount greater than zero.');
-    commit({ version: 2, payDay, entries: { [payDay]: [{ id: newId(), name, cents }] } });
-    closeSheet('setup-dialog');
-    toast('Saved');
-  } catch (error) { errorAt('setup-error', error.message); }
+    // Replace the plan once, only after the complete payday has validated.
+    const recovering = $('recovery-dialog').open;
+    const previous = recovering ? null : plan;
+    commit({ version: 2, payDay, entries }, { recovery: recovering || previous !== null });
+    clearDrafts();
+    closeSheet('payday-dialog');
+    if (recovering) closeSheet('recovery-dialog');
+    window.scrollTo?.({ top: 0, behavior: 'instant' });
+    toast(previous ? 'Plan reset' : 'Saved', previous);
+  } catch (error) {
+    errorAt('payday-error', error.message);
+    amount.focus();
+    $('payday-error').scrollIntoView({ block: 'nearest' });
+  }
 });
-$('setup-dialog').addEventListener('cancel', event => event.preventDefault());
 $('recovery-dialog').addEventListener('cancel', event => event.preventDefault());
 
 $('recovery-retry').addEventListener('click', () => location.reload());
@@ -1088,19 +1086,11 @@ $('restore-button').addEventListener('click', () => {
 $('reset-button').addEventListener('click', () => {
   closeSettings(true);
   if (!plan) return;
-  confirmAction('Reset plan?', 'Clears all items. Choose payday next.', 'Reset plan', () => {
-    const previous = clone(plan);
-    commit({ version: 2, payDay: plan.payDay, entries: {} }, { recovery: true });
-    clearDrafts();
-    openPayday(previous);
-  });
+  confirmAction('Reset plan?', 'Saving your new payday will clear all current items and unfinished edits.', 'Continue', openPayday);
 });
 $('recovery-reset').addEventListener('click', () => confirmAction('New plan?', 'Replaces the current plan. Existing data will be kept as a recovery copy.', 'Continue', () => {
   lastSaved = localStorage.getItem(DATA_KEY);
-  commit({ version: 2, payDay: 1, entries: {} }, { recovery: true });
-  clearDrafts();
-  closeSheet('recovery-dialog');
-  openSheet('setup-dialog');
+  openPayday();
 }));
 
 for (const dialog of document.querySelectorAll('dialog')) {
@@ -1111,7 +1101,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
     const rect = dialog.getBoundingClientRect();
     if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) return;
     if (dialog.id === 'editor-dialog') requestEditorClose();
-    else if (['confirm-dialog', 'payday-dialog', 'appearance-dialog', 'item-dialog'].includes(dialog.id)) closeSheet(dialog.id);
+    else if (dialog.id === 'payday-dialog' && !$('payday-cancel').hidden) closeSheet(dialog.id);
+    else if (['confirm-dialog', 'appearance-dialog', 'item-dialog'].includes(dialog.id)) closeSheet(dialog.id);
   });
 }
 
@@ -1134,12 +1125,10 @@ window.addEventListener('storage', event => {
     }
     if ($('item-dialog').open) closeSheet('item-dialog');
     if ($('confirm-dialog').open) closeSheet('confirm-dialog');
-    if ($('payday-dialog').open) {
-      resetBeforePayday = null;
-      closeSheet('payday-dialog');
-    }
+    if ($('payday-dialog').open) closeSheet('payday-dialog');
+    if ($('recovery-dialog').open) closeSheet('recovery-dialog');
     if (plan) toast('Updated in another window');
-    else openSheet('setup-dialog');
+    else openPayday();
   } catch { showRecovery('The saved plan changed and could not be read.'); }
 });
 
@@ -1177,9 +1166,12 @@ if (window.visualViewport) {
     if (!keyboard) return done.remove();
     dialog.style.setProperty('--visible-height', viewport.height + 'px');
     dialog.style.setProperty('--keyboard-inset', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px');
-    if (!done.isConnected) dialog.append(done);
+    // Payday already has a single Save action. Keep it visible above the keypad.
+    const payday = dialog.id === 'payday-dialog';
+    if (!payday && !done.isConnected) dialog.append(done);
+    const actions = payday ? dialog.querySelector('.confirm-actions') : done;
     const rect = field.getBoundingClientRect();
-    if (rect.bottom > done.getBoundingClientRect().top || rect.top < viewport.offsetTop) {
+    if (rect.bottom > actions.getBoundingClientRect().top || rect.top < viewport.offsetTop) {
       field.scrollIntoView({ block: 'center' });
     }
   }
@@ -1189,7 +1181,7 @@ if (window.visualViewport) {
     dismissKeypad();
   });
   document.addEventListener('keydown', event => {
-    if (field && event.target === field && event.key === 'Enter') {
+    if (field && field !== $('payday-amount') && event.target === field && event.key === 'Enter') {
       event.preventDefault();
       field.blur();
     }
@@ -1258,6 +1250,6 @@ try {
   plan = loaded.plan;
   lastSaved = localStorage.getItem(DATA_KEY);
   if (plan) render();
-  else { $('setup-payday').value = 25; openSheet('setup-dialog'); }
+  else openPayday();
 } catch { showRecovery('Storage unavailable or saved data invalid. Retry or reset.'); }
 prepareOffline();

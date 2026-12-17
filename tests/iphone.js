@@ -22,9 +22,9 @@ try {
       [...document.querySelectorAll('dialog[open]')].every(d => d.scrollWidth <= d.clientWidth + 1)), true);
     await page.goto('http://127.0.0.1:' + BUDGET_PORT + '/_preview/');
     await fits();
-    await page.fill('#setup-name', 'Pay');
-    await page.fill('#setup-amount', '3000');
-    await tap('#setup-dialog .primary');
+    await page.fill('#payday-name', 'Pay');
+    await page.fill('#payday-amount', '3000');
+    await tap('#payday-form .primary');
     const controls = () => Promise.all(['#today-button', '#settings-button'].map(id => page.locator(id).boundingBox()));
     const positions = await controls();
     await page.locator('#day-17').evaluate(el => el.scrollIntoView({block:'center', behavior:'instant'}));
@@ -86,11 +86,61 @@ try {
     await fits();
     await tap('[aria-label="Violet"]');
     await tap('#appearance-done');
-    await tap('#settings-button');
-    await tap('#reset-button');
-    await tap('#confirm-proceed');
+    const startReset = async () => {
+      await tap('#settings-button');
+      await tap('#reset-button');
+      await tap('#confirm-proceed');
+      await page.waitForSelector('#payday-dialog[open]');
+    };
+    await startReset();
+    await page.selectOption('#payday-value', '14');
+    await page.fill('#payday-amount', '999');
     await tap('#payday-cancel');
     await page.reload();
+    assert.match(await page.innerText('#day-26'), /Netflix/);
+
+    await startReset();
+    assert.equal(await page.inputValue('#payday-value'), '25');
+    assert.equal(await page.inputValue('#payday-amount'), '');
+    await page.fill('#payday-name', 'Salary');
+    await page.fill('#payday-amount', '2500');
+    await page.press('#payday-amount', 'Enter');
+    await page.waitForSelector('#payday-dialog', { state: 'hidden' });
+    assert.equal(await page.textContent('#day-25 .day-name'), 'Salary');
+    await tap('#undo-button');
+    assert.match(await page.innerText('#day-26'), /Netflix/);
+
+    await startReset();
+    await page.selectOption('#payday-value', '18');
+    await page.fill('#payday-name', 'Monthly pay');
+    // Simulate the smaller visible area with a decimal keypad until reload.
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport, 'height', {
+        configurable: true, get: () => window.innerHeight - 240
+      });
+    });
+    await page.fill('#payday-amount', '0');
+    await page.waitForSelector('#payday-dialog.number-entry');
+    await fits();
+    await tap('#payday-form .primary');
+    await page.waitForSelector('#payday-error');
+    const error = await page.locator('#payday-error').boundingBox();
+    const paydayActions = await page.locator('#payday-form .confirm-actions').boundingBox();
+    assert.ok(error.y + error.height <= paydayActions.y && paydayActions.y + paydayActions.height <= height - 240);
+    await page.fill('#payday-amount', '2345,67');
+    await tap('#payday-form .primary');
+    const checkPayday = async () => {
+      await page.waitForSelector('#payday-dialog', { state: 'hidden' });
+      assert.equal(await page.textContent('#day-list > :first-child.is-payday .day-date'), '18th');
+      assert.equal(await page.textContent('#day-18 .day-name'), 'Monthly pay');
+      assert.equal(await page.textContent('#income-total'), '€2,345.67');
+      assert.equal(await page.textContent('#outgoings-total'), '€0.00');
+      assert.equal(await page.getAttribute('#final-balance', 'aria-label'), '€2,345.67');
+      assert.equal(await page.getAttribute('#footer-balance', 'aria-label'), '€2,345.67');
+    };
+    await checkPayday();
+    await page.reload();
+    await checkPayday();
     await tap('#settings-button');
     await tap('#restore-button');
     await tap('#confirm-proceed');

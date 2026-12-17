@@ -23,7 +23,8 @@ On an iPhone, open the deployed app in Safari and choose Add to Home Screen. Aft
 - Swipe the editor down from the top of its scroll range to keep an unfinished draft locally. Reopen that day to continue. Only Save changes the budget. The keyboard's Done button dismisses the keypad.
 - Today jumps to the current date. Settings contains Appearance, Reset and the installed version. Appearance offers five accents and light, dark or system mode. Reduced motion stops the coin and colour animations.
 - The accent fades to neutral as the balance falls. Negative balances use a muted red scale.
-- Reset keeps one local recovery copy. Restore previous plan remains available in Settings after Undo expires. Reset and Restore clear unfinished edits. Clearing website data removes local copies.
+- Setup, Reset and recovery use the same Payday form. Enter the day and pay amount. The income name defaults to Pay. During Reset you can leave both income fields blank to start with an empty plan.
+- Reset replaces the plan and clears unfinished edits only when you save the new payday. Cancel leaves the plan and drafts intact. Reset keeps one local recovery copy. Restore previous plan remains available in Settings after Undo expires. Restore clears unfinished edits. Clearing website data removes local copies.
 - Names autocomplete from recurring payments and your saved entries. Amounts are stored in cents.
 
 The euro outline follows the construction diagram in the [ECB's How the euro became our money](https://www.ecb.europa.eu/pub/pdf/other/euro_became_our_moneyen.pdf#page=12). The reverse uses open coastline strokes centred on the euro area.

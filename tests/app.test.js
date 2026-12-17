@@ -85,6 +85,8 @@ test('a reset backup survives reopening after Undo expires', async () => {
   const first = app();
   await first.$('reset-button').click();
   await submit(first.$('confirm-form'));
+  first.$('payday-amount').value = '1200';
+  await submit(first.$('payday-form'));
   const a = app(first.saved(), false, null, {localStorage:first.storage});
   await a.$('settings-button').click();
   assert.equal(a.$('restore-button').hidden, false);
@@ -95,7 +97,7 @@ test('a reset backup survives reopening after Undo expires', async () => {
 
 test('existing plan opens directly, with all days and decimal amounts', () => {
   const a = app();
-  assert.equal(a.$('setup-dialog').open, false);
+  assert.equal(a.$('payday-dialog').open, false);
   assert.equal(a.$('day-list').children.length, 31);
   assert.match(a.$('final-balance').textContent, /1,999\.75/);
   assert.match(a.$('day-1').textContent, /1,000\.25/);
@@ -104,13 +106,32 @@ test('existing plan opens directly, with all days and decimal amounts', () => {
 });
 test('first use creates a persistent plan from setup', async () => {
   const a = app(null);
-  assert.equal(a.$('setup-dialog').open, true);
-  a.$('setup-name').value = 'My income';
-  a.$('setup-amount').value = '1234.56';
-  a.$('setup-payday').value = 27;
-  await submit(a.$('setup-form'));
-  assert.equal(a.$('setup-dialog').open, false);
+  assert.equal(a.$('payday-dialog').open, true);
+  assert.equal(a.$('payday-cancel').hidden, true);
+  assert.equal(a.$('payday-value').value, '25');
+  assert.equal(a.$('payday-amount').required, true);
+  a.$('payday-name').value = 'My income';
+  a.$('payday-amount').value = '1234.56';
+  a.$('payday-value').value = 27;
+  await submit(a.$('payday-form'));
+  assert.equal(a.$('payday-dialog').open, false);
+  assert.equal(a.saved().entries[27][0].name, 'My income');
   assert.equal(a.saved().entries[27][0].cents, 123456);
+  assert.equal(a.storage.getItem(budget.RECOVERY_KEY), null);
+});
+test('recovery uses the same payday form and backs up unreadable data only on save', async () => {
+  const a = app('{bad data', true);
+  await a.$('recovery-reset').click();
+  await submit(a.$('confirm-form'));
+  assert.equal(a.$('payday-dialog').open, true);
+  assert.equal(a.storage.getItem(budget.DATA_KEY), '{bad data');
+  a.$('payday-value').value = '31';
+  a.$('payday-amount').value = '950.01';
+  await submit(a.$('payday-form'));
+  assert.equal(a.$('recovery-dialog').open, false);
+  assert.equal(a.saved().payDay, 31);
+  assert.equal(a.saved().entries[31][0].cents, 95001);
+  assert.equal(JSON.parse(a.storage.getItem(budget.RECOVERY_KEY)).current, '{bad data');
 });
 test('editing pre-fills the correct sign and cents and saves separate items', async () => {
   const a = app();
@@ -161,7 +182,7 @@ test('a touch selects a suggestion before any synthetic click, in setup and in t
   for (const setup of [true, false]) {
     const a = app(setup ? null : original());
     if (!setup) await a.$('day-1').querySelector('button').click();
-    const input = setup ? a.$('setup-name') : a.$('entry-fields').querySelector('.entry-name');
+    const input = setup ? a.$('payday-name') : a.$('entry-fields').querySelector('.entry-name');
     input.value = setup ? 'Sal' : 'Net';
     await input.fire('input');
     const popup = input.parentElement.querySelector('.name-suggestions');
@@ -178,7 +199,7 @@ test('a touch selects a suggestion before any synthetic click, in setup and in t
     assert.equal(prevented, true);
     assert.equal(input.value, setup ? 'Salary' : 'Netflix');
     assert.equal(popup.hidden, true);
-    assert.equal(a.$(setup ? 'setup-dialog' : 'editor-dialog').open, true);
+    assert.equal(a.$(setup ? 'payday-dialog' : 'editor-dialog').open, true);
     assert.deepEqual(a.saved(), setup ? null : original());
   }
 });
@@ -242,12 +263,12 @@ test('unmatched custom names remain editable and save normally', async () => {
 });
 test('setup suggests income names and each additional item gets its own autocomplete', async () => {
   const a = app(null);
-  a.$('setup-name').value = 'pa';
-  await a.$('setup-name').fire('input');
-  assert.equal(a.$('setup-name').parentElement.querySelector('.name-suggestions').children[0].textContent, 'Pay');
-  a.$('setup-name').value = 'medical';
-  await a.$('setup-name').fire('input');
-  assert.equal(a.$('setup-name').parentElement.querySelector('.name-suggestions').hidden, true);
+  a.$('payday-name').value = 'pa';
+  await a.$('payday-name').fire('input');
+  assert.equal(a.$('payday-name').parentElement.querySelector('.name-suggestions').children[0].textContent, 'Pay');
+  a.$('payday-name').value = 'medical';
+  await a.$('payday-name').fire('input');
+  assert.equal(a.$('payday-name').parentElement.querySelector('.name-suggestions').hidden, true);
   const b = app();
   await b.$('day-1').querySelector('button').click();
   await b.$('another-item').click();
@@ -382,7 +403,7 @@ test('cross-window updates preserve drafts and prevent stale edits from overwrit
 test('existing v1 users migrate directly into the new view without setup', () => {
   const legacy = {payDay:25,entries:{25:{name:'Salary',type:'+',amount:3000},1:{name:'Mortgage',type:'',amount:-1000}}};
   const a = app(null, false, legacy);
-  assert.equal(a.$('setup-dialog').open, false);
+  assert.equal(a.$('payday-dialog').open, false);
   assert.equal(a.saved().entries[1][0].cents, -100000);
   assert.deepEqual(JSON.parse(a.storage.getItem(budget.LEGACY_KEY)), legacy);
 });
@@ -394,19 +415,33 @@ test('negative balances remain signed in both the list and overview', () => {
   assert.match(a.$('day-1').querySelector('.day-balance').textContent, /-.*1,000\.00/);
   assert.equal(a.$('final-balance').classList.contains('negative'), true);
 });
-test('reset needs confirmation, prompts for payday, and can be undone', async () => {
+test('cancelling payday after confirming reset leaves the original budget and drafts intact', async () => {
   const a = app();
+  await a.$('day-1').querySelector('.day-row').click();
+  a.$('entry-fields').querySelector('.entry-name').value = 'Unfinished';
+  await a.$('entry-fields').fire('input');
+  await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
   await a.$('reset-button').click();
   assert.deepEqual(a.saved(), original());
   await submit(a.$('confirm-form'));
-  assert.equal(a.saved().payDay, 25);
-  assert.deepEqual(a.saved().entries, {});
+  assert.deepEqual(a.saved(), original());
   assert.equal(a.$('confirm-dialog').open, false);
   assert.equal(a.$('payday-dialog').open, true);
   assert.equal(a.$('payday-value').value, '25');
+  assert.equal(a.$('payday-cancel').hidden, false);
+  a.$('payday-name').value = 'New salary';
+  a.$('payday-amount').value = '100';
   await a.$('payday-cancel').click();
-  await a.$('undo-button').click();
   assert.deepEqual(a.saved(), original());
+  assert.equal(a.storage.getItem(budget.RECOVERY_KEY), null);
+  assert.match(a.storage.getItem('budgetDraftV2:1'), /Unfinished/);
+  await a.$('reset-button').click();
+  await submit(a.$('confirm-form'));
+  assert.equal(a.$('payday-name').value, '');
+  assert.equal(a.$('payday-amount').value, '');
+  await submit(a.$('payday-form'));
+  assert.deepEqual(a.saved().entries, {});
+  assert.equal(a.storage.getItem('budgetDraftV2:1'), null);
 });
 test('saved item names and IDs cannot inject markup into the editor', async () => {
   const plan = original();
@@ -695,8 +730,8 @@ test('payday saves optional positive income on the chosen day and Undo restores 
     await submit(a.$('payday-form'));
     assert.equal(a.$('payday-dialog').open, true);
     assert.match(a.$('payday-error').textContent, /greater than zero/);
-    assert.deepEqual(a.saved().entries, {});
-    assert.equal(a.saved().payDay, 25);
+    assert.deepEqual(a.saved(), original());
+    assert.equal(a.storage.getItem(budget.RECOVERY_KEY), null);
 
     a.$('payday-amount').value = '1234,56';
     await submit(a.$('payday-form'));
@@ -704,8 +739,56 @@ test('payday saves optional positive income on the chosen day and Undo restores 
     assert.equal(a.saved().payDay, day);
     assert.equal(a.saved().entries[day][0].name, 'Pay');
     assert.equal(a.saved().entries[day][0].cents, 123456);
+    assert.equal(a.$('day-list').children[0].id, 'day-' + day);
+    assert.equal(a.$('income-total').textContent, '€1,234.56');
+    assert.equal(a.$('footer-balance').textContent, '€1,234.56');
     await a.$('undo-button').click();
     assert.deepEqual(a.saved(), original());
+  }
+});
+
+test('a failed reset can be retried without losing the plan, name or amount', async () => {
+  const a = app();
+  await a.$('reset-button').click();
+  await submit(a.$('confirm-form'));
+  a.$('payday-value').value = 7;
+  a.$('payday-name').value = '  Wages  ';
+  await submit(a.$('payday-form'));
+  assert.match(a.$('payday-error').textContent, /amount/);
+  assert.deepEqual(a.saved(), original());
+  a.$('payday-amount').value = '789,05';
+  const setItem = a.storage.setItem;
+  a.storage.setItem = (key, value) => {
+    if (key === budget.DATA_KEY) throw new Error('Storage full');
+    setItem(key, value);
+  };
+  await submit(a.$('payday-form'));
+  assert.equal(a.$('payday-dialog').open, true);
+  assert.match(a.$('payday-error').textContent, /Storage full/);
+  assert.deepEqual(a.saved(), original());
+  a.storage.setItem = setItem;
+  await submit(a.$('payday-form'));
+  const reopened = app(a.saved());
+  assert.deepEqual(Object.keys(reopened.saved().entries), ['7']);
+  assert.equal(reopened.$('day-7').querySelector('.day-name').textContent, 'Wages');
+  assert.equal(reopened.$('final-balance').textContent, '€789.05');
+});
+
+test('a newer plan from another window supersedes an open payday form', async () => {
+  for (const initial of [null, original()]) {
+    const a = app(initial);
+    if (initial) {
+      await a.$('reset-button').click();
+      await submit(a.$('confirm-form'));
+    }
+    a.$('payday-amount').value = '1250';
+    const external = { ...original(), payDay: 4 };
+    a.storage.setItem(budget.DATA_KEY, JSON.stringify(external));
+    await a.window.fire('storage', { key: budget.DATA_KEY });
+    assert.equal(a.$('payday-dialog').open, false);
+    await submit(a.$('payday-form'));
+    assert.deepEqual(a.saved(), external);
+    assert.equal(a.$('day-list').children[0].id, 'day-4');
   }
 });
 
