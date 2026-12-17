@@ -12,16 +12,32 @@ function worker(scope = 'https://example.test/Budget/') {
   let fetched = 0;
   let claimed = 0;
   let skipped = 0;
-  const cache = { addAll: async assets => added.push(...assets), match: async request => cached.get(typeof request === 'string' ? request : request.url) };
+  const requests = [];
+  const cache = {
+    addAll: async assets => {
+      requests.push(...assets);
+      added.push(...assets.map(asset => typeof asset === 'string' ? asset : asset.url));
+    },
+    match: async request => cached.get(typeof request === 'string' ? request : request.url)
+  };
   const context = {
-    URL, Response,
+    URL, Request, Response,
     self: { registration: { scope }, location: { origin: new URL(scope).origin }, clients: { claim: async () => claimed++ }, skipWaiting: () => skipped++, addEventListener: (name, listener) => { listeners[name] = listener; } },
-    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r50`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
+    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r51`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
     fetch: async () => { fetched++; throw new Error('Offline'); }
   };
   vm.runInNewContext(source, context);
-  return { listeners, deleted, cached, added, get fetched() { return fetched; }, get claimed() { return claimed; }, get skipped() { return skipped; } };
+  return { listeners, deleted, cached, added, requests, get fetched() { return fetched; }, get claimed() { return claimed; }, get skipped() { return skipped; } };
 }
+test('a new offline release bypasses fresh HTTP cache entries from the previous release', async () => {
+  const w = worker();
+  let pending;
+  w.listeners.install({ waitUntil: promise => pending = promise });
+  await pending;
+  assert.ok(w.added.includes('https://example.test/Budget/'));
+  assert.ok(w.added.includes('https://example.test/Budget/index.html'));
+  for (const request of w.requests) assert.equal(request.cache, 'reload', request.url);
+});
 test('all shell assets cache under the deployment subfolder and exist on disk', async () => {
   const w = worker();
   let pending;

@@ -1,10 +1,12 @@
 const CACHE_PREFIX = 'budget-v2-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE_NAME = CACHE_PREFIX + 'r50';
+const CACHE_NAME = CACHE_PREFIX + 'r51';
 const ASSETS = ['./', './index.html', './app.css', './fonts/dmsans.woff2', './fonts/manrope.woff2', './app.js', './coin.js', './budget.js', './names.js', './manifest.json', './icons/icon.svg', './icons/icon-192x192.png', './icons/icon-512x512.png', './icons/apple-touch-icon.png'].map(asset => new URL(asset, self.registration.scope).href);
 
 self.addEventListener('install', event => {
-  // A partial install never replaces the working offline copy.
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)));
+  // A new release can arrive while the previous files are still fresh in
+  // the HTTP cache. Fetch the entire shell again before activating it.
+  const requests = ASSETS.map(url => new Request(url, { cache: 'reload' }));
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(requests)));
 });
 self.addEventListener('message', event => {
   if (event.data === 'ACTIVATE') event.waitUntil(self.skipWaiting());
