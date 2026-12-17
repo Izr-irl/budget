@@ -34,9 +34,9 @@
   --swatch-end: oklch(0.9154 0.0267 calc(var(--theme-hue) - 17));
 
   --page: var(--page-light);
-  --page-mesh-start: oklch(0.71597 0.12277 calc(var(--theme-hue) - 4) / 0.13);
-  --page-mesh-side: oklch(0.69324 0.06224 calc(var(--theme-hue) + 50) / 0.09);
-  --page-mesh-end: oklch(0.81883 0.0583 calc(var(--theme-hue) - 93) / 0.08);
+  --page-mesh-start: oklch(0.78 0.14 calc(var(--theme-hue) - 4) / 0.34);
+  --page-mesh-side: oklch(0.76 0.105 calc(var(--theme-hue) + 50) / 0.26);
+  --page-mesh-end: oklch(0.85 0.09 calc(var(--theme-hue) - 93) / 0.24);
   --surface: var(--white);
   --ink: var(--ink-light);
   --muted: oklch(0.52789 0.03459 calc(var(--theme-hue) - 7));
@@ -47,6 +47,7 @@
   --accent: var(--primary);
   --coin-shadow: oklch(.2 .045 var(--theme-hue) / .072);
   --coin-stroke: oklch(0.48 0.112 var(--theme-hue) / 0.54);
+  --coin-ridge: oklch(0.39 0.095 var(--theme-hue) / 0.82);
   --coin-shine: oklch(0.74 0.14 var(--theme-hue) / 0.18);
   --coin-glint: oklch(0.97 0.035 var(--theme-hue) / 0.82);
   --danger: oklch(0.48334 0.15064 var(--danger-hue));
@@ -96,6 +97,7 @@
   --accent: oklch(0.84235 0.09094 calc(var(--theme-hue) - 8));
   --coin-shadow: oklch(0 0 var(--theme-hue) / .26);
   --coin-stroke: oklch(0.8 0.12 var(--theme-hue) / 0.54);
+  --coin-ridge: var(--coin-glint);
   --coin-shine: oklch(0.85 0.09 var(--theme-hue) / 0.16);
   --coin-glint: oklch(0.97 0.045 var(--theme-hue) / 0.76);
   --danger: oklch(0.84218 0.09004 calc(var(--danger-hue) - 5));
@@ -232,6 +234,8 @@ h3 {
   border: 0;
 }
 .app-shell {
+  /* Keep the coin above the totals until there's room beside them. */
+  --coin-size: clamp(min(32vw, 8rem), 92vw - 280px, 15.75rem);
   --flow-width: clamp(7rem, 29vw, 10rem);
   --date-width: 2rem;
   --flow-gap: 12px;
@@ -242,11 +246,10 @@ h3 {
     calc(124px + env(safe-area-inset-bottom));
 }
 .overview-coin {
-  --coin-size: clamp(6rem, 29vw, 9.25rem);
   height: var(--coin-size);
   position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
-  right: max(32px, env(safe-area-inset-right));
+  top: calc(2px + env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
   width: var(--coin-size);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -258,6 +261,9 @@ h3 {
 }
 .overview-coin:active {
   cursor: grabbing;
+}
+.plan-section {
+  position: relative;
 }
 .icon-button {
   display: inline-flex;
@@ -338,6 +344,12 @@ h3 {
   gap: 8px 26px;
   padding: 18px 0 6px;
 }
+@media (min-width: 460px) {
+  .totals {
+    column-gap: 14px;
+    max-width: calc(100% - var(--coin-size) + 8px);
+  }
+}
 .totals > div {
   display: flex;
   align-items: baseline;
@@ -355,19 +367,10 @@ h3 {
   letter-spacing: -0.2px;
   overflow-wrap: anywhere;
 }
-.list-head,
 .day-row {
   display: grid;
   grid-template-columns: 2rem minmax(0, 1fr) 6.25rem;
   gap: 12px;
-}
-.list-head {
-  padding: 0 14px 12px;
-  color: var(--muted);
-  font-size: .8125rem;
-}
-.list-head > :last-child {
-  text-align: right;
 }
 .day-list {
   padding: 0;
@@ -514,7 +517,7 @@ h3 {
   top: 50%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  box-shadow: inset 0 1px 2px var(--glass-highlight), 0 0 0 1px var(--glass-edge), 0 3px 8px var(--shadow);
+  box-shadow: 0 3px 8px var(--shadow);
   background: var(--primary);
   z-index: -1;
 }
@@ -1269,8 +1272,7 @@ body.modal-open {
   .day-balance {
     font-size: 1rem;
   }
-  .day-row,
-  .list-head {
+  .day-row {
     grid-template-columns: 1.8rem minmax(0, 1fr) 5.7rem;
     gap: 9px;
     padding-left: 12px;

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
 import * as budget from '../budget.js';
-import { mountCoin, flickVelocity, advanceSpin } from '../coin.js';
+import { mountCoin, flickVelocity, advanceSpin, cruiseAxis } from '../coin.js';
 import * as names from '../names.js';
 import { Element, createDocument } from './dom-fixture.js';
 
@@ -738,4 +738,18 @@ test('same-direction payments keep the combined amount and monthly surplus is la
   assert.equal(a.$('balance-label').textContent, 'Monthly surplus');
   assert.equal(a.$('footer-label').textContent, 'Monthly surplus');
   assert.match(a.$('day-1').querySelector('.day-net').textContent, /1,045\.25/);
+});
+
+test('idle spin follows the last flick after momentum and roll decay', () => {
+  let axis = null;
+  for (const [dx, dy] of [[80,0],[-80,0],[0,80],[0,-80],[60,-80]]) {
+    const velocity = flickVelocity(dx, dy, 100, .4, -.6);
+    axis = cruiseAxis(velocity, axis);
+    for (let i = 0; i < 360; i++) advanceSpin(velocity, 1/60);
+    assert.equal(Math.hypot(...velocity), 0);
+    const length = Math.hypot(dx, dy);
+    assert.ok(Math.abs(axis[1] - dx / length) < 1e-10);
+    assert.ok(Math.abs(axis[0] + dy / length) < 1e-10);
+    assert.equal(cruiseAxis(flickVelocity(2, 1, 50, 0, 0), axis), axis);
+  }
 });

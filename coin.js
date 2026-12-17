@@ -7,9 +7,10 @@ const airDrag = .09;
 const light = [-.57, -.51, .644]; // upper left
 const halfVector = [-.314, -.281, .907]; // halfway between light and viewer
 
-// ECB, How the euro became our money, p.12. Concentric radii 6 and 5,
-// one-unit crossbars, 40 degree opening. No platform font is involved.
-const euro = 'M38.302 -46.182 A60 60 0 0 0 -58.095 -15 H-67.266 L-71.511 -5 H-59.791 A60 60 0 0 0 -59.791 5 H-75.755 L-80 15 H-58.095 A60 60 0 0 0 38.302 46.182 V32.139 A50 50 0 0 1 -47.697 15 H18.292 L22.537 5 H-49.749 A50 50 0 0 1 -49.749 -5 H26.782 L31.027 -15 H-47.697 A50 50 0 0 1 38.302 -32.139 Z';
+// https://commons.wikimedia.org/wiki/File:Euro_Construction.svg
+// Ten units per division. Both arcs centre on the origin. The inner tips
+// sit at +/-40 degrees; the upper cut follows the crossbars' sloping ends.
+const euro = 'M42.5231 -42.3295 A60 60 0 0 0 -58.0948 -15 H-70.8579 L-75 -5 H-59.7913 A60 60 0 0 0 -59.7913 5 H-70.8579 L-75 15 H-58.0948 A60 60 0 0 0 38.3022 46.1838 V32.1394 A50 50 0 0 1 -47.697 15 H18.7765 L22.9186 5 H-49.7494 A50 50 0 0 1 -49.7494 -5 H27.0607 L31.2029 -15 H-47.697 A50 50 0 0 1 38.3022 -32.1394 Z';
 
 // Western coastline in face coordinates. Leave the continental strokes
 // open where the land continues to the east, with islands drawn separately.
@@ -72,7 +73,7 @@ function engravings() {
   return { rings, stars, front: new Path2D(euro), back: new Path2D(europe) };
 }
 
-function draw(ctx, pose, art, ink, shine, glint, shadow) {
+function draw(ctx, pose, art, ink, shine, glint, shadow, ridge) {
   const { m11:a, m12:b, m13:c, m21:d, m22:e, m23:f, m31:x, m32:y, m33:z } = pose;
   const side = z >= 0 ? 1 : -1;
   const depth = side * 8;
@@ -106,11 +107,22 @@ function draw(ctx, pose, art, ink, shine, glint, shadow) {
     const illumination = nx*light[0] + ny*light[1] + nz*light[2];
     ctx.globalAlpha = .45 + .48 * Math.max(0, illumination);
     ctx.lineWidth = i % 4 === 0 ? 1.65 : .9;
-    ctx.strokeStyle = illumination > .85 ? glint : ink;
+    ctx.strokeStyle = illumination > .85 ? ridge : ink;
     ctx.beginPath();
     ctx.moveTo(100*nx - 8*x, 100*ny - 8*y);
     ctx.lineTo(100*nx + 8*x, 100*ny + 8*y);
     ctx.stroke();
+    // On a pale background, catch the light beside the groove so it
+    // retains a dark edge even at the brightest point of the reflection.
+    if (illumination > .85 && ridge !== glint) {
+      ctx.globalAlpha = Math.min(1, (illumination - .85) / .12);
+      ctx.strokeStyle = glint;
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(100*nx - 8*x - .95, 100*ny - 8*y - .85);
+      ctx.lineTo(100*nx + 8*x - .95, 100*ny + 8*y - .85);
+      ctx.stroke();
+    }
   }
   ctx.strokeStyle = ink;
   ctx.save();
@@ -163,6 +175,7 @@ function draw(ctx, pose, art, ink, shine, glint, shadow) {
       const scale = .66;
       ctx.scale(scale, scale);
       ctx.lineWidth = 2 / scale;
+      ctx.lineJoin = 'miter';
       ctx.stroke(art.front);
     } else {
       ctx.lineWidth = 1.5;
@@ -192,35 +205,52 @@ function draw(ctx, pose, art, ink, shine, glint, shadow) {
   ctx.restore();
 }
 
+const cruiseSpeed = 360 / 27;
+
+// Keep the slow rotation in screen coordinates. Off-centre roll belongs
+// to the flick and fades out with its momentum.
+export function cruiseAxis([x, y], previous) {
+  const length = Math.hypot(x, y);
+  return length ? [x / length, y / length] : previous;
+}
+
 export function mountCoin(coin, reduced) {
   const ctx = coin.getContext?.('2d');
   if (!ctx) return;
   const art = engravings();
   const velocity = [0,0,0];
-  let spin = new DOMMatrix();
+  let axis = null;
   let visible = true, elapsed = 0, last = null, frame = null, swipe = null;
-  let ink, shine, glint, shadow;
-  function paint() {
+  let ink, shine, glint, shadow, ridge;
+  function initialPose() {
     const phase = elapsed * tau / 27;
-    const idle = new DOMMatrix()
+    return new DOMMatrix()
       .rotateAxisAngleSelf(1,0,0, 16 + 9*Math.sin(phase*.5))
       .rotateAxisAngleSelf(0,1,0, phase / radians - 32)
       .rotateAxisAngleSelf(0,0,1, -9 + 12*Math.sin(phase*.65));
-    draw(ctx, spin.multiply(idle), art, ink, shine, glint, shadow);
+  }
+  let pose = initialPose();
+  function paint() {
+    draw(ctx, pose, art, ink, shine, glint, shadow, ridge);
   }
   function tick(now) {
     const dt = last === null ? 0 : Math.min(.1, (now-last)/1000);
     last = now;
     elapsed += dt;
-    const [vx, vy, vz] = velocity;
-    const degrees = advanceSpin(velocity, dt);
-    if (degrees) spin = new DOMMatrix().rotateAxisAngleSelf(vx, vy, vz, degrees).multiply(spin);
+    if (axis) {
+      const [vx, vy, vz] = velocity;
+      const degrees = advanceSpin(velocity, dt);
+      const turn = new DOMMatrix().rotateAxisAngleSelf(axis[0], axis[1], 0, cruiseSpeed * dt);
+      if (degrees) turn.rotateAxisAngleSelf(vx, vy, vz, degrees);
+      pose = turn.multiply(pose);
+    } else pose = initialPose();
     paint();
     frame = requestAnimationFrame(tick);
   }
   function refresh() {
     const style = getComputedStyle(coin);
     ink = style.color;
+    ridge = style.getPropertyValue('--coin-ridge').trim();
     shadow = style.getPropertyValue('--coin-shadow').trim();
     shine = style.getPropertyValue('--coin-shine').trim();
     glint = style.getPropertyValue('--coin-glint').trim();
@@ -247,6 +277,7 @@ export function mountCoin(coin, reduced) {
       event.timeStamp - swipe.timeStamp, 2*(swipe.clientX-rect.left)/rect.width - 1,
       2*(swipe.clientY-rect.top)/rect.height - 1);
     swipe = null;
+    axis = cruiseAxis(impulse, axis);
     for (let i = 0; i < 3; i++) velocity[i] += impulse[i];
   });
   coin.addEventListener('lostpointercapture', () => { swipe = null; });
