@@ -234,8 +234,7 @@ h3 {
   border: 0;
 }
 .app-shell {
-  /* Keep the coin above the totals until there's room beside them. */
-  --coin-size: clamp(min(32vw, 8rem), 92vw - 280px, 15.75rem);
+  --coin-size: min(47vw, 282px);
   --flow-width: clamp(7rem, 29vw, 10rem);
   --date-width: 2rem;
   --flow-gap: 12px;
@@ -249,7 +248,7 @@ h3 {
   height: var(--coin-size);
   position: absolute;
   top: calc(2px + env(safe-area-inset-top));
-  right: max(14px, env(safe-area-inset-right));
+  right: max(4px, env(safe-area-inset-right));
   width: var(--coin-size);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -290,6 +289,28 @@ h3 {
 }
 .overview {
   padding: 32px 0 14px;
+  position: relative;
+  pointer-events: none;
+}
+/* Feather the page colour behind the figures, leaving the coin flickable. */
+.overview :is(.hero-balance, .balance-label, .totals > div) {
+  width: fit-content;
+  isolation: isolate;
+  position: relative;
+  text-shadow: 0 0 3px var(--page), 0 0 2px var(--page);
+}
+.hero-balance::after, .totals > div:last-child::after {
+  content: "";
+  position: absolute;
+  inset: -5px -9px;
+  z-index: -1;
+  border-radius: 18px;
+  background: linear-gradient(to right, var(--clear), var(--page) 55%);
+  filter: blur(6px);
+}
+.hero-balance::after {
+  inset: 10% -10px 0 68%;
+  opacity: .7;
 }
 .balance-label {
   margin-bottom: 2px;
@@ -347,7 +368,6 @@ h3 {
 @media (min-width: 460px) {
   .totals {
     column-gap: 14px;
-    max-width: calc(100% - var(--coin-size) + 8px);
   }
 }
 .totals > div {
