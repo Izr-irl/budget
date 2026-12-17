@@ -346,7 +346,7 @@ h3 {
 }
 .stat-label {
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: .8125rem;
 }
 .totals strong {
   font-size: 0.9rem;
@@ -364,7 +364,7 @@ h3 {
 .list-head {
   padding: 0 14px 12px;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: .8125rem;
 }
 .list-head > :last-child {
   text-align: right;
@@ -383,25 +383,19 @@ h3 {
   user-select: none;
   -webkit-user-select: none;
 }
-.day-list li + li:not(.is-empty) .day-row::after {
+.day-list li + li .day-row::after {
   content: "";
   position: absolute;
   inset: 0 14px auto;
   height: 1px;
   background: var(--month-line);
 }
-.day-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .item-count {
-  flex: none;
-  padding: 2px 6px;
-  border-radius: 1em;
-  font: 600 .75rem var(--font-display);
-  color: var(--ink);
-  background: var(--month-line);
+  position: absolute;
+  right: 14px;
+  top: 5px;
+  font-size: .8125rem;
+  color: var(--secondary);
 }
 .day-row {
   --day-strength: var(--balance-strength, 0);
@@ -420,8 +414,8 @@ h3 {
   align-items: center;
   position: relative;
   width: 100%;
-  padding: 12px 14px;
-  min-height: 72px;
+  padding: 4px 14px;
+  min-height: 76px;
   background: var(--day-bg);
   color: var(--ink);
   text-align: left;
@@ -452,36 +446,43 @@ h3 {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
 }
 .day-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 1rem;
-  line-height: 1.4;
-  font-weight: 550;
-  letter-spacing: -0.25px;
+  line-height: 1.18;
+  font-weight: 600;
+  letter-spacing: -.25px;
   overflow-wrap: anywhere;
 }
 .day-detail {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
-  font-size: 0.8rem;
+  gap: 0 7px;
+  font-size: .875rem;
   color: var(--secondary);
-  line-height: 1.4;
+  line-height: 1.2;
 }
 .day-net {
-  padding: 5px 0;
-  margin: -5px 0;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.day-net:only-child {
+  padding-block: 4px;
+  margin-block: -4px;
+}
+.day-detail:has(.day-net + .day-net) {
+  font-size: .8125rem;
+  line-height: 1.12;
 }
 .day-balance {
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 660;
   letter-spacing: -0.35px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -575,7 +576,7 @@ h3 {
 }
 #accents [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
 body:has(.settings-menu:not([hidden])) .toast { visibility: hidden; }
-#version { display: block; color: var(--muted); padding: 10px 12px; font-size: .75rem; }
+#version { display: block; color: var(--muted); padding: 10px 12px; font-size: .8125rem; }
 .setup-mark { border-radius: 23%; }
 .keyboard-done {
   position: sticky;
@@ -664,25 +665,6 @@ dialog.number-entry {
   position: relative;
   z-index: 2;
 }
-.bottom-bar.compact {
-  width: 170px;
-  padding: 7px;
-  min-height: 62px;
-  gap: 0;
-  justify-content: center;
-}
-.bottom-bar.compact .footer-tools { margin-right: auto; }
-.compact .settings-menu { width: min(226px, calc(50vw + 52px)); }
-.compact .footer-summary {
-  opacity: 0;
-  visibility: hidden;
-  transform: translateX(10px);
-}
-.bottom-bar > .footer-summary {
-  position: absolute;
-  left: 20px;
-  white-space: nowrap;
-}
 .footer-tools {
   margin-left: auto;
   display: flex;
@@ -767,7 +749,7 @@ dialog.number-entry {
   min-width: 0;
 }
 .footer-summary > span {
-  font-size: 0.75rem;
+  font-size: .8125rem;
   font-weight: 500;
   color: var(--secondary);
 }
@@ -883,7 +865,7 @@ dialog::backdrop {
 }
 .field {
   display: block;
-  font-size: 0.8rem;
+  font-size: .8125rem;
   font-weight: 500;
   color: var(--secondary);
   margin: 0 0 22px;
@@ -916,7 +898,7 @@ dialog::backdrop {
   margin-left: 2px;
 }
 .field-help {
-  font-size: 0.8rem;
+  font-size: .8125rem;
   line-height: 1.6;
   color: var(--muted);
   margin: 10px 0 17px;
@@ -947,52 +929,49 @@ dialog::backdrop {
 }
 #entry-fields { margin-bottom: 14px; }
 .entry-card + .entry-card { border-top: 1px solid var(--line); }
-.entry-summary {
-  display: flex;
+.entry-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(7.5rem, 35vw, 10.5rem);
+  gap: 7px 8px;
   align-items: center;
-  width: 100%;
-  gap: 10px;
-  min-height: 56px;
-  text-align: left;
-  background: var(--clear);
-  color: var(--ink);
-  font-weight: 550;
+  padding: 12px 0;
 }
-.summary-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.summary-value {
-  margin-left: auto;
-  font: 550 .94rem var(--font-display);
-  font-variant-numeric: tabular-nums;
-}
-.entry-summary::after {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border: solid var(--muted);
-  border-width: 0 1.5px 1.5px 0;
-  margin: 0 5px 4px;
-  transform: rotate(45deg);
-}
-.entry-summary[aria-expanded=true]::after {
-  transform: rotate(225deg);
-  margin-top: 8px;
-}
-.entry-body { padding: 4px 0 12px; }
+.entry-card:only-child { grid-template-columns: minmax(0, 1fr); }
 .entry-card-heading {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
-.entry-body .field { margin: 12px 0 0; }
-.entry-body .entry-name { border-color: var(--clear); }
-.entry-body .amount-field {
+.entry-card .field {
+  margin: 0;
+  min-width: 0;
+}
+.entry-card .entry-name {
+  border-color: var(--clear);
+  margin: 0;
+  padding: 10px;
+  min-height: 48px;
+}
+.entry-card .amount-field {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font: 500 1.5rem var(--font-display);
-  color: var(--muted);
+  gap: 4px;
+  padding-inline: 9px;
+  font: 500 1rem var(--font-display);
+  color: var(--secondary);
+  background: var(--field);
+  border-radius: 12px;
+}
+.entry-card:only-child .amount-field {
+  padding: 0;
+  background: var(--clear);
+  font-size: 1.5rem;
+}
+.entry-card:not(:only-child) .name-suggestions {
+  width: min(300px, calc(100vw - 56px));
+  right: auto;
 }
 .entry-card-heading .icon-button {
   background: var(--clear);
@@ -1011,7 +990,7 @@ dialog::backdrop {
 }
 .type-toggle label {
   position: relative;
-  font-size: 0.8rem;
+  font-size: .8125rem;
   font-weight: 550;
   cursor: pointer;
   color: var(--secondary);
@@ -1042,10 +1021,16 @@ dialog::backdrop {
   min-width: 0;
   border: 0;
   background: var(--clear);
-  font-size: clamp(1.75rem, 9vw, 2.4rem);
+  min-height: 48px;
+  text-align: right;
+  font-size: 1.0625rem;
   font-weight: 580;
   letter-spacing: -.04em;
   font-variant-numeric: tabular-nums;
+}
+.entry-card:only-child .entry-amount {
+  text-align: left;
+  font-size: clamp(1.75rem, 9vw, 2.4rem);
 }
 .field #setup-amount {
   font-size: 2rem;
@@ -1196,7 +1181,7 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 16px;
   box-shadow: 0 5px 25px var(--shadow);
-  font-size: 0.8rem;
+  font-size: .8125rem;
   z-index: 10;
 }
 .toast button {
@@ -1250,6 +1235,15 @@ body.modal-open {
     padding-bottom: 24px;
   }
 }
+@media (max-height: 640px) {
+  #editor-dialog .sheet-handle { margin-bottom: 12px; }
+  #editor-dialog .sheet-header { margin-bottom: 10px; }
+  .entry-card { padding: 5px 0; gap: 3px 8px; }
+  #entry-fields { margin-bottom: 6px; }
+  .entry-card .type-toggle { padding: 1px; }
+  .entry-card .type-toggle span { padding-block: 10px; }
+  .entry-card .entry-name, .amount-field .entry-amount { min-height: 44px; }
+}
 @media (max-width: 359px) {
   .today .day-date::before { width: 38px; height: 38px; }
   .bottom-bar {
@@ -1268,6 +1262,7 @@ body.modal-open {
     padding-left: 16px;
     padding-right: 16px;
   }
+  .item-count { right: 12px; }
   .day-name {
     font-size: 0.95rem;
   }
@@ -1361,7 +1356,7 @@ body.modal-open {
   min-width: 0;
 }
 .editor-context {
-  font-size: 0.8rem;
+  font-size: .8125rem;
   color: var(--secondary);
   line-height: 1.5;
   margin-top: 8px;
@@ -1387,7 +1382,7 @@ body.modal-open {
   border: 1px solid var(--line);
   border-radius: 14px;
   color: var(--ink);
-  font-size: 0.8rem;
+  font-size: .8125rem;
 }
 .appearance-choice.is-selected {
   border-color: var(--accent);
@@ -1437,13 +1432,6 @@ body.modal-open {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .bottom-bar {
-    transition: width 380ms cubic-bezier(.2,.85,.25,1), padding 320ms ease, min-height 320ms ease;
-  }
-  .footer-summary {
-    transition: opacity 180ms ease 130ms, transform 260ms ease 110ms, visibility 0s 110ms;
-  }
-  .compact .footer-summary { transition-delay: 0s; }
   button:not(.day-row, .footer-tools > button), .day-description, .day-balance {
     transition: scale 200ms cubic-bezier(.2,1.35,.4,1), background-color 200ms;
   }

@@ -25,11 +25,11 @@ try {
     await page.fill('#setup-name', 'Pay');
     await page.fill('#setup-amount', '3000');
     await tap('#setup-dialog .primary');
-    await page.waitForSelector('#balance-bar.compact');
+    const controls = () => Promise.all(['#today-button', '#settings-button'].map(id => page.locator(id).boundingBox()));
+    const positions = await controls();
     await page.locator('#day-17').evaluate(el => el.scrollIntoView({block:'center', behavior:'instant'}));
-    await page.waitForSelector('#balance-bar:not(.compact)');
+    assert.deepEqual(await controls(), positions);
     await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
-    await page.waitForSelector('#balance-bar.compact');
     await tap('#day-25 .day-net');
     assert.equal(await page.locator('.entry-amount').evaluate(el => el === document.activeElement), true);
     await page.fill('.entry-amount', '3200');
@@ -97,20 +97,28 @@ try {
     assert.match(await page.innerText('#day-26'), /Netflix/);
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--theme-hue').trim()), '295');
     await fits();
-    // A long sheet must keep its actions on screen even when the last item is open.
+    // Edit all transactions directly and keep the save action reachable.
     await tap('#day-26 .day-row');
-    for (const name of ['Mortgage', 'Car loan']) {
+    for (const name of ['Mortgage', 'Home insurance and broadband']) {
       await tap('#another-item');
-      await page.fill('.entry-name:visible', name);
-      await page.fill('.entry-amount:visible', '25.00');
+      await page.fill('.entry-card:last-child .entry-name', name);
+      await page.fill('.entry-card:last-child .entry-amount', '25.00');
     }
     await tap('#editor-form .primary');
     await page.waitForSelector('#editor-dialog', { state: 'hidden' });
-    assert.equal(await page.innerText('#day-26 .item-count'), '+2');
-    await tap('#day-26 .day-row');
-    assert.equal(await page.locator('.entry-body:visible').count(), 0);
-    await tap('.entry-card:last-child .entry-summary');
-    assert.equal(await page.inputValue('.entry-name:visible'), 'Car loan');
+    const names = page.locator('#day-26 .day-name');
+    assert.equal(await names.textContent(), 'Netflix, Mortgage, Home insurance and broadband');
+    const clipped = await names.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+    const count = page.locator('#day-26 .item-count');
+    await count.waitFor({state: clipped ? 'visible' : 'hidden'});
+    assert.equal(await count.textContent(), '3 items');
+    await tap('#day-26 .day-net');
+    assert.equal(await page.locator('.entry-name:visible').count(), 3);
+    assert.equal(await page.locator('.entry-amount:visible').count(), 3);
+    assert.match(await page.innerText('.entry-card:first-child .type-toggle'), /\u2212 Outgoing\s*\+ Income/);
+    await page.fill('.entry-card:last-child .entry-amount', '32.00');
+    await page.locator('#editor-dialog').evaluate(dialog =>
+      Promise.all(dialog.getAnimations().map(animation => animation.finished)));
     const save = await page.locator('#editor-form .primary').boundingBox();
     assert.ok(save.y >= 0 && save.y + save.height <= height);
     await fits();

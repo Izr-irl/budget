@@ -217,13 +217,12 @@ function commit(next, { recovery = false } = {}) {
   render(true);
 }
 
-// The same total follows the reader once the overview leaves the viewport.
-if (typeof IntersectionObserver !== 'undefined') {
-  const overview = new IntersectionObserver(([entry]) => {
-    $('balance-bar').classList.toggle('compact', entry.boundingClientRect.bottom > 0);
-  });
-  overview.observe($('final-balance'));
-} else $('balance-bar').classList.remove('compact');
+// Measure after layout so short names never give up space to a count.
+const nameObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
+  for (const { target } of entries) {
+    target.nextElementSibling.hidden = target.scrollHeight <= target.clientHeight + 1;
+  }
+});
 
 let previousBalance;
 function displayBalance(cents, animate) {
@@ -279,11 +278,12 @@ function render(animate = false) {
   const summary = summarize(plan);
   displayBalance(summary.balance, animate);
   $('final-balance').classList.toggle('negative', summary.balance < 0);
-  $('footer-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
+  $('footer-label').textContent = summary.balance < 0 ? 'Monthly shortfall' : 'Monthly surplus';
   $('footer-balance').classList.toggle('negative', summary.balance < 0);
-  $('balance-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
+  $('balance-label').textContent = summary.balance < 0 ? 'Monthly shortfall' : 'Monthly surplus';
   $('income-total').textContent = money(summary.income);
   $('outgoings-total').textContent = money(summary.outgoings);
+  nameObserver?.disconnect();
   const today = new Date().getDate();
   const fragment = document.createDocumentFragment();
   for (const row of summary.rows) {
@@ -305,22 +305,26 @@ function render(animate = false) {
     suffix.textContent = ordinal(row.day).replace(String(row.day), '');
     date.append(suffix);
     const name = button.querySelector('.day-name');
-    const mainItem = row.items.reduce((main, item) =>
-      !main || Math.abs(item.cents) > Math.abs(main.cents) ? item : main, null);
-    name.textContent = mainItem?.name ?? '';
+    name.textContent = row.items.map(item => item.name).join(', ');
     if (row.items.length > 1) {
-      const badge = document.createElement('span');
-      badge.className = 'item-count';
-      badge.textContent = '+' + (row.items.length - 1);
-      button.querySelector('.day-title').append(badge);
+      const count = document.createElement('span');
+      count.className = 'item-count';
+      count.textContent = row.items.length + ' items';
+      count.hidden = true;
+      button.querySelector('.day-title').append(count);
+      nameObserver?.observe(name);
     }
-    name.classList.toggle('day-empty', !row.items.length);
     const detail = button.querySelector('.day-detail');
-    if (row.items.length) {
-      const net = document.createElement('span');
-      net.className = 'day-net';
-      net.textContent = signedMoney(row.net);
-      detail.append(net);
+    // Keep both sides of a mixed day visible even if the net change is zero.
+    const income = row.items.reduce((sum, item) => sum + Math.max(0, item.cents), 0);
+    const outgoing = row.net - income;
+    const mixed = income > 0 && outgoing < 0;
+    const amounts = mixed ? [income, outgoing] : [row.net];
+    for (const cents of row.items.length ? amounts : []) {
+      const value = document.createElement('span');
+      value.className = 'day-net';
+      value.textContent = signedMoney(cents);
+      detail.append(value);
     }
     detail.hidden = !row.items.length;
     if (row.day === today) button.setAttribute('aria-current', 'date');
@@ -425,9 +429,8 @@ function bindRow(li, button, row) {
   button.addEventListener('click', event => {
     if (event.detail && event.timeStamp < suppressUntil) return;
     if (revealedRow) return closeActions();
-    if (event.target?.closest?.('.day-net')) {
-      chooseItem(row, 'Edit amount', item => openEditor(row.day, item.id));
-    } else openEditor(row.day);
+    const direct = row.items.length === 1 && event.target?.closest?.('.day-net');
+    openEditor(row.day, direct ? row.items[0].id : undefined);
   });
   if (!row.items.length) return;
   const actions = document.createElement('div');
@@ -679,42 +682,21 @@ attachNameAutocomplete($('setup-name'), true);
 window.addEventListener('resize', () => activeNameAutocomplete?.position());
 window.visualViewport?.addEventListener('resize', () => activeNameAutocomplete?.position());
 
-function refreshSummary(card) {
-  const name = card.querySelector('.entry-name').value.trim();
-  const amount = card.querySelector('.entry-amount').value.trim();
-  card.querySelector('.summary-name').textContent = name || 'New item';
-  const value = card.querySelector('.summary-value');
-  try {
-    const cents = moneyToCents(amount);
-    if (cents < 0) throw new Error();
-    value.textContent = signedMoney(card.querySelector('input:checked').value === 'income' ? cents : -cents);
-  } catch { value.textContent = amount || '\u2014'; }
-}
-
-function expandEntry(selected) {
-  activeNameAutocomplete?.close();
-  const cards = [...$('entry-fields').children];
-  for (const card of cards) {
-    const open = cards.length === 1 || card === selected;
-    const toggle = card.querySelector('.entry-summary');
-    toggle.hidden = cards.length === 1;
-    toggle.setAttribute('aria-expanded', String(open));
-    card.querySelector('.entry-body').hidden = !open;
-    refreshSummary(card);
-  }
-}
-
 function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus = false) {
   const controlId = newId();
   const card = document.createElement('div');
   card.className = 'entry-card';
   card.dataset.id = id ?? controlId;
-  card.innerHTML = `<button class="entry-summary" type="button" aria-controls="body-${controlId}"><span class="summary-name"></span><span class="summary-value"></span></button><div class="entry-body" id="body-${controlId}"><div class="entry-card-heading"><div class="type-toggle" role="group" aria-label="Item type"><label><input type="radio" name="type-${controlId}" value="outgoing"><span>Outgoing</span></label><label><input type="radio" name="type-${controlId}" value="income"><span>Income</span></label></div><button type="button" class="icon-button remove-item" aria-label="Remove item"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div><label class="field"><span class="visually-hidden">Name</span><input class="entry-name" type="text" placeholder="Name" maxlength="100" autocomplete="off"></label><label class="field amount-field"><span class="visually-hidden">Amount in euro</span><span aria-hidden="true">\u20ac</span><input class="entry-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off"></label></div>`;
-  card.querySelector('.entry-summary').addEventListener('click', () => {
-    expandEntry(card.querySelector('.entry-body').hidden ? card : null);
-    card.scrollIntoView({ block: 'nearest' });
-  });
-  card.addEventListener('input', () => refreshSummary(card));
+  card.innerHTML = `
+    <div class="entry-card-heading">
+      <div class="type-toggle" role="group" aria-label="Item type">
+        <label><input type="radio" name="type-${controlId}" value="outgoing"><span>\u2212 Outgoing</span></label>
+        <label><input type="radio" name="type-${controlId}" value="income"><span>+ Income</span></label>
+      </div>
+      <button type="button" class="icon-button remove-item" aria-label="Remove item"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
+    </div>
+    <label class="field"><span class="visually-hidden">Name</span><input class="entry-name" type="text" placeholder="Name" maxlength="100" autocomplete="off"></label>
+    <label class="field amount-field"><span class="visually-hidden">Amount in euro</span><span aria-hidden="true">\u20ac</span><input class="entry-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>`;
   card.querySelector(`input[value="${type}"]`).checked = true;
   card.querySelector('.entry-name').value = name;
   attachNameAutocomplete(card.querySelector('.entry-name'));
@@ -723,15 +705,12 @@ function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus 
   remove.addEventListener('click', () => {
     const next = card.nextElementSibling || card.previousElementSibling;
     card.remove();
-    expandEntry(null);
-    const target = next?.querySelector('.entry-summary');
-    (target?.hidden ? next.querySelector('.entry-name') : target || $('another-item')).focus();
+    (next?.querySelector('.entry-name') || $('another-item')).focus();
     updateEditorPreview();
     rememberDraft();
   });
   $('entry-fields').append(card);
   if (focus) {
-    expandEntry(card);
     card.querySelector('.entry-name').focus();
     rememberDraft();
   }
@@ -792,7 +771,6 @@ function openEditor(day, focusId) {
   $('entry-fields').replaceChildren();
   for (const card of restored?.cards ?? cards) addField(card);
   const focused = focusId && [...$('entry-fields').children].find(card => card.dataset.id === focusId);
-  expandEntry(focused);
   errorAt('editor-error');
   $('discard-prompt').hidden = true;
   updateEditorPreview();
@@ -822,7 +800,7 @@ function discardEditorDraft() {
 
 $('editor-close').addEventListener('click', requestEditorClose);
 $('editor-dialog').addEventListener('cancel', event => { event.preventDefault(); requestEditorClose(); });
-$('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; ($('entry-fields').querySelector('.entry-body:not([hidden]) .entry-name') || $('editor-close')).focus(); });
+$('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; ($('entry-fields').querySelector('.entry-name') || $('editor-close')).focus(); });
 $('discard-changes').addEventListener('click', discardEditorDraft);
 
 // Pull down anywhere in the sheet. Native scrolling wins until the sheet is at its top.
@@ -967,10 +945,7 @@ $('editor-form').addEventListener('submit', event => {
       const name = card.querySelector('.entry-name').value.trim();
       const amount = card.querySelector('.entry-amount').value.trim();
       if (!name && !amount) continue;
-      const reveal = selector => {
-        expandEntry(card);
-        card.querySelector(selector).focus();
-      };
+      const reveal = selector => card.querySelector(selector).focus();
       if (!name) { reveal('.entry-name'); throw new Error(`Give item ${index + 1} a name.`); }
       if (!amount) { reveal('.entry-amount'); throw new Error(`Enter an amount for ${name}.`); }
       let cents;

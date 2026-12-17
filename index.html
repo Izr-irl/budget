@@ -43,7 +43,7 @@
     <main id="main">
       <h1 class="visually-hidden">Budget</h1>
       <section class="overview" aria-label="Monthly overview">
-        <p class="balance-label" id="balance-label">Remaining</p>
+        <p class="balance-label" id="balance-label">Monthly surplus</p>
         <p class="hero-balance" id="final-balance">€0<span>.00</span></p>
         <div class="totals"><div><span class="stat-label">Income</span><strong id="income-total">€0.00</strong></div><div><span class="stat-label">Outgoings</span><strong id="outgoings-total">€0.00</strong></div></div>
       </section>
@@ -53,9 +53,9 @@
         <ol class="day-list" id="day-list" aria-label="Your repeating monthly plan"></ol>
       </section>
     </main>
-    <footer class="bottom-bar compact" id="balance-bar">
+    <footer class="bottom-bar" id="balance-bar">
       <div class="footer-backdrop" aria-hidden="true" inert></div>
-      <span class="footer-summary"><span id="footer-label">Remaining</span><strong id="footer-balance">€0.00</strong></span>
+      <span class="footer-summary"><span id="footer-label">Monthly surplus</span><strong id="footer-balance">€0.00</strong></span>
       <div class="footer-tools" id="footer-tools">
         <button class="text-button" id="today-button" type="button"><svg aria-hidden="true"><use href="#i-today"/></svg>Today</button>
         <button class="icon-button" id="settings-button" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings-menu"><svg aria-hidden="true"><use href="#i-settings"/></svg></button>
