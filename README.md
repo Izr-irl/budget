@@ -17,6 +17,8 @@ On an iPhone, open the deployed app in Safari and choose Add to Home Screen. Aft
 ## Using the app
 
 - Tap a day to edit it, or tap the signed amount under a name to edit the amount directly. The right-hand figure is the running balance.
+- When several payments share a day, the largest by absolute value appears beside a count of the others. The signed amount is their combined change. Tap the day and expand any item to edit it.
+- The footer shows the monthly total when the overview scrolls out of sight.
 - Swipe a populated day left for Move and Add. Hold and drag to another day to move an item. On days with multiple items, choose which one to move. The monthly payday stays fixed.
 - Swipe the editor down from the top of its scroll range to keep an unfinished draft locally. Reopen that day to continue. Only Save changes the budget. The keyboard's Done button dismisses the keypad.
 - Today jumps to the current date. Settings contains Appearance, Reset and the installed version. Appearance offers five accents and light, dark or system mode. Reduced motion stops the coin and colour animations.

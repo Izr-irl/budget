@@ -2,7 +2,8 @@
 // +y points down, +z points towards the viewer. Units are 1/100 of a radius.
 const tau = 2 * Math.PI;
 const radians = Math.PI / 180;
-const friction = 2.45;
+const friction = 1.98;
+const airDrag = .09;
 const light = [-.57, -.51, .644]; // upper left
 const halfVector = [-.314, -.281, .907]; // halfway between light and viewer
 
@@ -37,13 +38,16 @@ export function flickVelocity(dx, dy, ms, x, y) {
   return [-dy * scale, dx * scale, (x * dy - y * dx) * scale];
 }
 
-// Integrate exponential drag exactly, independent of display refresh rate.
+// Integrate dv/dt = -friction*v - airDrag*v^2 exactly. Hard flicks shed
+// speed quickly while gentle flicks have a longer tail at any refresh rate.
 // Compose in screen coordinates so the next flick can redirect a moving coin.
 export function advanceSpin(velocity, seconds) {
   const speed = Math.hypot(...velocity);
   if (!speed) return 0;
-  const decay = Math.exp(-friction * seconds);
-  const angle = speed * (1 - decay) / friction;
+  const linear = Math.exp(-friction * seconds);
+  const divisor = 1 + airDrag * speed * (1 - linear) / friction;
+  const decay = linear / divisor;
+  const angle = Math.log(divisor) / airDrag;
   for (let i = 0; i < 3; i++) velocity[i] *= speed * decay < .001 ? 0 : decay;
   return angle / radians;
 }
@@ -68,7 +72,7 @@ function engravings() {
   return { rings, stars, front: new Path2D(euro), back: new Path2D(europe) };
 }
 
-function draw(ctx, pose, art, ink, shine, glint) {
+function draw(ctx, pose, art, ink, shine, glint, shadow) {
   const { m11:a, m12:b, m13:c, m21:d, m22:e, m23:f, m31:x, m32:y, m33:z } = pose;
   const side = z >= 0 ? 1 : -1;
   const depth = side * 8;
@@ -76,7 +80,19 @@ function draw(ctx, pose, art, ink, shine, glint) {
   ctx.clearRect(0, 0, size, size);
   ctx.save();
   ctx.translate(size / 2, size / 2);
-  ctx.scale(size / 208, size / 208);
+  ctx.scale(size / 224, size / 224);
+  // Project the shadow away from the key light. Foreshortening narrows
+  // its footprint as the coin turns edge-on.
+  ctx.save();
+  ctx.translate(5, 7);
+  ctx.rotate(Math.atan2(y, x));
+  ctx.scale(.14 + .86 * Math.abs(z), 1);
+  const shade = ctx.createRadialGradient(0,0,66,0,0,104);
+  shade.addColorStop(0, shadow);
+  shade.addColorStop(1, shadow.replace(/\s*\/[^)]+\)$/, ' / 0)'));
+  ctx.fillStyle = shade;
+  ctx.fillRect(-104,-104,208,208);
+  ctx.restore();
   ctx.strokeStyle = ctx.fillStyle = ink;
   ctx.lineJoin = ctx.lineCap = 'round';
 
@@ -89,12 +105,14 @@ function draw(ctx, pose, art, ink, shine, glint) {
     const nx = a*u + d*v, ny = b*u + e*v, nz = c*u + f*v;
     const illumination = nx*light[0] + ny*light[1] + nz*light[2];
     ctx.globalAlpha = .45 + .48 * Math.max(0, illumination);
-    ctx.lineWidth = i % 4 === 0 ? 1.4 : .82;
+    ctx.lineWidth = i % 4 === 0 ? 1.65 : .9;
+    ctx.strokeStyle = illumination > .85 ? glint : ink;
     ctx.beginPath();
     ctx.moveTo(100*nx - 8*x, 100*ny - 8*y);
     ctx.lineTo(100*nx + 8*x, 100*ny + 8*y);
     ctx.stroke();
   }
+  ctx.strokeStyle = ink;
   ctx.save();
   ctx.transform(a,b,d,e,-depth*x,-depth*y);
   ctx.beginPath();
@@ -126,7 +144,7 @@ function draw(ctx, pose, art, ink, shine, glint) {
   }
   if (strength > .005) {
     ctx.globalAlpha = strength;
-    ctx.fillStyle = reflection(-14, 58, shine);
+    ctx.fillStyle = reflection(-22, 65, shine);
     ctx.beginPath();
     ctx.arc(0,0,69,0,tau);
     ctx.fill();
@@ -134,9 +152,9 @@ function draw(ctx, pose, art, ink, shine, glint) {
   function raisedDetail() {
     ctx.beginPath();
     ctx.arc(0,0,100,0,tau);
-    ctx.lineWidth = 1.65;
+    ctx.lineWidth = 2.45;
     ctx.stroke();
-    ctx.lineWidth = .98;
+    ctx.lineWidth = 1.1;
     ctx.stroke(art.rings);
     ctx.fill(art.stars);
     ctx.save();
@@ -144,7 +162,7 @@ function draw(ctx, pose, art, ink, shine, glint) {
       // The arcs share the rim's origin. Scale only to clear the longest bar.
       const scale = .66;
       ctx.scale(scale, scale);
-      ctx.lineWidth = 1.82 / scale;
+      ctx.lineWidth = 2 / scale;
       ctx.stroke(art.front);
     } else {
       ctx.lineWidth = 1.5;
@@ -152,12 +170,23 @@ function draw(ctx, pose, art, ink, shine, glint) {
     }
     ctx.restore();
   }
-  ctx.fillStyle = ink;
+  // Light catches the raised lip even outside the face's specular peak.
+  const bevel = ctx.createLinearGradient(-90*gx,-90*gy,90*gx,90*gy);
+  bevel.addColorStop(0, ink);
+  bevel.addColorStop(.52, shine);
+  bevel.addColorStop(1, ink);
+  ctx.globalAlpha = .5 + .35 * diffuse;
+  ctx.beginPath();
+  ctx.arc(0,0,98,0,tau);
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = bevel;
+  ctx.stroke();
+  ctx.strokeStyle = ctx.fillStyle = ink;
   ctx.globalAlpha = .55 + .45 * diffuse;
   raisedDetail();
   if (strength > .005) {
     ctx.globalAlpha = strength;
-    ctx.strokeStyle = ctx.fillStyle = reflection(12, 32, glint);
+    ctx.strokeStyle = ctx.fillStyle = reflection(12, 26, glint);
     raisedDetail();
   }
   ctx.restore();
@@ -170,14 +199,14 @@ export function mountCoin(coin, reduced) {
   const velocity = [0,0,0];
   let spin = new DOMMatrix();
   let visible = true, elapsed = 0, last = null, frame = null, swipe = null;
-  let ink, shine, glint;
+  let ink, shine, glint, shadow;
   function paint() {
     const phase = elapsed * tau / 27;
     const idle = new DOMMatrix()
       .rotateAxisAngleSelf(1,0,0, 16 + 9*Math.sin(phase*.5))
       .rotateAxisAngleSelf(0,1,0, phase / radians - 32)
       .rotateAxisAngleSelf(0,0,1, -9 + 12*Math.sin(phase*.65));
-    draw(ctx, spin.multiply(idle), art, ink, shine, glint);
+    draw(ctx, spin.multiply(idle), art, ink, shine, glint, shadow);
   }
   function tick(now) {
     const dt = last === null ? 0 : Math.min(.1, (now-last)/1000);
@@ -192,6 +221,7 @@ export function mountCoin(coin, reduced) {
   function refresh() {
     const style = getComputedStyle(coin);
     ink = style.color;
+    shadow = style.getPropertyValue('--coin-shadow').trim();
     shine = style.getPropertyValue('--coin-shine').trim();
     glint = style.getPropertyValue('--coin-glint').trim();
     const size = Math.round(coin.clientWidth * Math.max(2, window.devicePixelRatio || 1));

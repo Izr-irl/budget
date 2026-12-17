@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6faf8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0f1916" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#0e0f10" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Budget">
@@ -40,8 +40,8 @@
   </defs></svg>
   <div class="app-shell">
     <canvas class="overview-coin" id="overview-coin" width="360" height="360" aria-hidden="true"></canvas>
-    <header class="topbar"><h1>Budget</h1></header>
     <main id="main">
+      <h1 class="visually-hidden">Budget</h1>
       <section class="overview" aria-label="Monthly overview">
         <p class="balance-label" id="balance-label">Remaining</p>
         <p class="hero-balance" id="final-balance">€0<span>.00</span></p>
@@ -53,7 +53,7 @@
         <ol class="day-list" id="day-list" aria-label="Your repeating monthly plan"></ol>
       </section>
     </main>
-    <footer class="bottom-bar">
+    <footer class="bottom-bar compact" id="balance-bar">
       <div class="footer-backdrop" aria-hidden="true" inert></div>
       <span class="footer-summary"><span id="footer-label">Remaining</span><strong id="footer-balance">€0.00</strong></span>
       <div class="footer-tools" id="footer-tools">

@@ -101,7 +101,7 @@ test('row text stays readable across all accents and the red deficit scale', () 
       const theme = { ...palette, '--theme-hue': String(hue) };
       for (let i = 0; i <= 100; i++) {
         const rgb = linearRgb(...rowChannels(theme, i / 100));
-        const red = linearRgb(Number(theme['--day-lightness-empty']), .024 + .062 * i / 100, 12);
+        const red = linearRgb(Number(theme['--day-lightness-empty']), .024 + .062 * i / 100, Number(theme['--deficit-hue']));
         const clip = values => values.map(v => Math.max(0, Math.min(1, v)));
         for (const token of ['--ink', '--secondary']) {
           const text = clip(textRgb(theme, token));

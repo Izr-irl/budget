@@ -25,6 +25,11 @@ try {
     await page.fill('#setup-name', 'Pay');
     await page.fill('#setup-amount', '3000');
     await tap('#setup-dialog .primary');
+    await page.waitForSelector('#balance-bar.compact');
+    await page.locator('#day-17').evaluate(el => el.scrollIntoView({block:'center', behavior:'instant'}));
+    await page.waitForSelector('#balance-bar:not(.compact)');
+    await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+    await page.waitForSelector('#balance-bar.compact');
     await tap('#day-25 .day-net');
     assert.equal(await page.locator('.entry-amount').evaluate(el => el === document.activeElement), true);
     await page.fill('.entry-amount', '3200');
@@ -91,6 +96,23 @@ try {
     await tap('#confirm-proceed');
     assert.match(await page.innerText('#day-26'), /Netflix/);
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--theme-hue').trim()), '295');
+    await fits();
+    // A long sheet must keep its actions on screen even when the last item is open.
+    await tap('#day-26 .day-row');
+    for (const name of ['Mortgage', 'Car loan']) {
+      await tap('#another-item');
+      await page.fill('.entry-name:visible', name);
+      await page.fill('.entry-amount:visible', '25.00');
+    }
+    await tap('#editor-form .primary');
+    await page.waitForSelector('#editor-dialog', { state: 'hidden' });
+    assert.equal(await page.innerText('#day-26 .item-count'), '+2');
+    await tap('#day-26 .day-row');
+    assert.equal(await page.locator('.entry-body:visible').count(), 0);
+    await tap('.entry-card:last-child .entry-summary');
+    assert.equal(await page.inputValue('.entry-name:visible'), 'Car loan');
+    const save = await page.locator('#editor-form .primary').boundingBox();
+    assert.ok(save.y >= 0 && save.y + save.height <= height);
     await fits();
     assert.deepEqual(errors, []);
     console.log(width + ' x ' + height + ' passed');

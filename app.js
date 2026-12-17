@@ -97,7 +97,7 @@ function paintAppearance() {
   document.documentElement.dataset.appearance = appearanceChoice;
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   renderer?.refresh();
-  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', dark ? '#0f1916' : '#f6faf8'));
+  document.querySelectorAll('meta[name="theme-color"]').forEach(meta => meta.setAttribute('content', dark ? '#0e0f10' : '#f6faf8'));
   for (const choice of ['light', 'dark', 'system']) {
     $('appearance-' + choice).setAttribute('aria-pressed', String(choice === appearanceChoice));
     $('appearance-' + choice).classList.toggle('is-selected', choice === appearanceChoice);
@@ -156,7 +156,7 @@ function openSheet(id) {
     sheet._entryAnimation = sheet.animate([
       { transform: 'translateY(var(--editor-enter-offset))' },
       { transform: 'translateY(0)' }
-    ], { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)', fill: 'backwards' });
+    ], { duration: 340, easing: 'cubic-bezier(.18, .92, .28, 1.025)', fill: 'backwards' });
     sheet._entryAnimation.finished.catch(() => {});
   }
   if (!sheet.open) sheet.showModal();
@@ -188,7 +188,7 @@ function closeSheet(id, animateEditor = true) {
     sheet._entryAnimation?.cancel();
     sheet._exitAnimation = sheet.animate([
       { transform: start },
-      { transform: 'translateY(100vh)' }
+      { transform: 'translateY(100%)' }
     ], { duration: 180, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'both' });
     sheet._exitAnimation.finished.then(finish, finish);
     return;
@@ -217,6 +217,58 @@ function commit(next, { recovery = false } = {}) {
   render(true);
 }
 
+// The same total follows the reader once the overview leaves the viewport.
+if (typeof IntersectionObserver !== 'undefined') {
+  const overview = new IntersectionObserver(([entry]) => {
+    $('balance-bar').classList.toggle('compact', entry.boundingClientRect.bottom > 0);
+  });
+  overview.observe($('final-balance'));
+} else $('balance-bar').classList.remove('compact');
+
+let previousBalance;
+function displayBalance(cents, animate) {
+  const hero = $('final-balance');
+  const formatted = money(cents);
+  const decimal = formatted.lastIndexOf('.');
+  const start = formatted.search(/\d/);
+  const old = previousBalance == null ? '' : money(previousBalance);
+  const roll = animate && old && old !== formatted && !coinReduceMotion.matches;
+  const footer = $('footer-balance');
+  for (const node of [hero, footer]) {
+    node.style.setProperty('--roll', cents > previousBalance ? '100%' : '-100%');
+    node.setAttribute('aria-label', formatted);
+  }
+  const currency = document.createElement('span');
+  currency.className = 'hero-currency';
+  currency.textContent = formatted.slice(0, start);
+  const fraction = document.createElement('span');
+  fraction.className = 'hero-fraction';
+  hero.replaceChildren(currency);
+  footer.replaceChildren(document.createTextNode(formatted.slice(0, start)));
+  previousBalance = cents;
+  for (let i = start; i < formatted.length; i++) {
+    const target = i < decimal ? hero : fraction;
+    const was = old[old.length - formatted.length + i];
+    const digit = formatted[i];
+    if (roll && digit !== was && /\d/.test(was) && /\d/.test(digit)) {
+      const reel = document.createElement('span');
+      reel.className = 'rolling-digit';
+      reel.dataset.was = was;
+      const value = document.createElement('span');
+      value.textContent = digit;
+      reel.append(value);
+      target.append(reel);
+      footer.append(reel.cloneNode(true));
+    } else {
+      target.append(document.createTextNode(digit));
+      footer.append(document.createTextNode(digit));
+    }
+  }
+  hero.append(fraction);
+  hero.style.setProperty('--balance-scale', String(7 / Math.max(7, decimal + 1)));
+  footer.style.setProperty('--footer-units', String(formatted.length * .59));
+}
+
 function render(animate = false) {
   if (!plan) return;
   const before = new Map();
@@ -225,16 +277,8 @@ function render(animate = false) {
   }
   closeActions();
   const summary = summarize(plan);
-  const formatted = money(summary.balance);
-  const decimalIndex = formatted.lastIndexOf('.');
-  const big = document.createTextNode(formatted.slice(0, decimalIndex));
-  const decimals = document.createElement('span');
-  decimals.textContent = formatted.slice(decimalIndex);
-  $('final-balance').replaceChildren(big, decimals);
-  // Reserve space beside the coin for the sign and extra digits beyond €9,999.
-  $('final-balance').style.setProperty('--balance-scale', String(7 / Math.max(7, decimalIndex + 1)));
+  displayBalance(summary.balance, animate);
   $('final-balance').classList.toggle('negative', summary.balance < 0);
-  $('footer-balance').textContent = money(summary.balance);
   $('footer-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
   $('footer-balance').classList.toggle('negative', summary.balance < 0);
   $('balance-label').textContent = summary.balance < 0 ? 'Shortfall' : 'Remaining';
@@ -254,14 +298,22 @@ function render(animate = false) {
     button.type = 'button';
     button.style.setProperty('--balance-strength', String(row.strength));
     if (row.balance < 0) button.style.setProperty('--deficit', String(Math.min(1, -row.balance / (summary.income || summary.outgoings || 1))));
-    button.innerHTML = '<span class="day-date"></span><span class="day-description"><span class="day-name"></span><span class="day-detail"></span></span><span class="day-balance"></span>';
+    button.innerHTML = '<span class="day-date"></span><span class="day-description"><span class="day-title"><span class="day-name"></span></span><span class="day-detail"></span></span><span class="day-balance"></span>';
     const date = button.querySelector('.day-date');
     date.append(document.createTextNode(String(row.day)));
     const suffix = document.createElement('sup');
     suffix.textContent = ordinal(row.day).replace(String(row.day), '');
     date.append(suffix);
     const name = button.querySelector('.day-name');
-    name.textContent = row.items.length ? row.items.map(item => item.name).join(', ') : '';
+    const mainItem = row.items.reduce((main, item) =>
+      !main || Math.abs(item.cents) > Math.abs(main.cents) ? item : main, null);
+    name.textContent = mainItem?.name ?? '';
+    if (row.items.length > 1) {
+      const badge = document.createElement('span');
+      badge.className = 'item-count';
+      badge.textContent = '+' + (row.items.length - 1);
+      button.querySelector('.day-title').append(badge);
+    }
     name.classList.toggle('day-empty', !row.items.length);
     const detail = button.querySelector('.day-detail');
     if (row.items.length) {
@@ -269,7 +321,6 @@ function render(animate = false) {
       net.className = 'day-net';
       net.textContent = signedMoney(row.net);
       detail.append(net);
-      if (row.items.length > 1) detail.append(document.createTextNode(`· ${row.items.length} items`));
     }
     detail.hidden = !row.items.length;
     if (row.day === today) button.setAttribute('aria-current', 'date');
@@ -403,7 +454,9 @@ function bindRow(li, button, row) {
       g.target = target === li ? null : target;
       g.target?.classList.add('drop-target');
     }
-    const edge = g.y < 60 ? -7 : g.y > window.innerHeight - 125 ? 7 : 0;
+    // Holding a row already near an edge must not scroll it away.
+    const edge = g.y < 60 && g.y < g.startY - 6 ? -7 :
+      g.y > window.innerHeight - 125 && g.y > g.startY + 6 ? 7 : 0;
     if (edge) window.scrollBy(0, edge);
     g.frame = requestAnimationFrame(targetAt);
   };
@@ -626,12 +679,42 @@ attachNameAutocomplete($('setup-name'), true);
 window.addEventListener('resize', () => activeNameAutocomplete?.position());
 window.visualViewport?.addEventListener('resize', () => activeNameAutocomplete?.position());
 
+function refreshSummary(card) {
+  const name = card.querySelector('.entry-name').value.trim();
+  const amount = card.querySelector('.entry-amount').value.trim();
+  card.querySelector('.summary-name').textContent = name || 'New item';
+  const value = card.querySelector('.summary-value');
+  try {
+    const cents = moneyToCents(amount);
+    if (cents < 0) throw new Error();
+    value.textContent = signedMoney(card.querySelector('input:checked').value === 'income' ? cents : -cents);
+  } catch { value.textContent = amount || '\u2014'; }
+}
+
+function expandEntry(selected) {
+  activeNameAutocomplete?.close();
+  const cards = [...$('entry-fields').children];
+  for (const card of cards) {
+    const open = cards.length === 1 || card === selected;
+    const toggle = card.querySelector('.entry-summary');
+    toggle.hidden = cards.length === 1;
+    toggle.setAttribute('aria-expanded', String(open));
+    card.querySelector('.entry-body').hidden = !open;
+    refreshSummary(card);
+  }
+}
+
 function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus = false) {
   const controlId = newId();
   const card = document.createElement('div');
   card.className = 'entry-card';
   card.dataset.id = id ?? controlId;
-  card.innerHTML = `<div class="entry-card-heading"><div class="type-toggle" role="group" aria-label="Item type"><label><input type="radio" name="type-${controlId}" value="outgoing"><span>− Outgoing</span></label><label><input type="radio" name="type-${controlId}" value="income"><span>+ Income</span></label></div><button type="button" class="icon-button remove-item" aria-label="Remove item"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div><label class="field">Name<input class="entry-name" type="text" placeholder="e.g. Electricity" maxlength="100" autocomplete="off"></label><label class="field">Amount <span class="label-note">€</span><input class="entry-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>`;
+  card.innerHTML = `<button class="entry-summary" type="button" aria-controls="body-${controlId}"><span class="summary-name"></span><span class="summary-value"></span></button><div class="entry-body" id="body-${controlId}"><div class="entry-card-heading"><div class="type-toggle" role="group" aria-label="Item type"><label><input type="radio" name="type-${controlId}" value="outgoing"><span>Outgoing</span></label><label><input type="radio" name="type-${controlId}" value="income"><span>Income</span></label></div><button type="button" class="icon-button remove-item" aria-label="Remove item"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div><label class="field"><span class="visually-hidden">Name</span><input class="entry-name" type="text" placeholder="Name" maxlength="100" autocomplete="off"></label><label class="field amount-field"><span class="visually-hidden">Amount in euro</span><span aria-hidden="true">\u20ac</span><input class="entry-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off"></label></div>`;
+  card.querySelector('.entry-summary').addEventListener('click', () => {
+    expandEntry(card.querySelector('.entry-body').hidden ? card : null);
+    card.scrollIntoView({ block: 'nearest' });
+  });
+  card.addEventListener('input', () => refreshSummary(card));
   card.querySelector(`input[value="${type}"]`).checked = true;
   card.querySelector('.entry-name').value = name;
   attachNameAutocomplete(card.querySelector('.entry-name'));
@@ -640,12 +723,15 @@ function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus 
   remove.addEventListener('click', () => {
     const next = card.nextElementSibling || card.previousElementSibling;
     card.remove();
-    (next?.querySelector('.entry-name') || $('another-item')).focus();
+    expandEntry(null);
+    const target = next?.querySelector('.entry-summary');
+    (target?.hidden ? next.querySelector('.entry-name') : target || $('another-item')).focus();
     updateEditorPreview();
     rememberDraft();
   });
   $('entry-fields').append(card);
   if (focus) {
+    expandEntry(card);
     card.querySelector('.entry-name').focus();
     rememberDraft();
   }
@@ -694,7 +780,9 @@ function openEditor(day, focusId) {
   editorStartBalance = row.balance - row.net;
   $('editor-dialog')._originDay = day;
   editorStale = false;
-  $('editor-title').textContent = ordinal(day);
+  const suffix = document.createElement('sup');
+  suffix.textContent = ordinal(day).slice(String(day).length);
+  $('editor-title').replaceChildren(document.createTextNode(String(day)), suffix);
   $('clear-day').hidden = !items.length;
   const cards = items.map(({ id, name, cents }) => ({
     id, name, amount: (Math.abs(cents) / 100).toFixed(2), type: cents < 0 ? 'outgoing' : 'income'
@@ -703,13 +791,14 @@ function openEditor(day, focusId) {
   editorSnapshot = editorFingerprint(cards);
   $('entry-fields').replaceChildren();
   for (const card of restored?.cards ?? cards) addField(card);
+  const focused = focusId && [...$('entry-fields').children].find(card => card.dataset.id === focusId);
+  expandEntry(focused);
   errorAt('editor-error');
   $('discard-prompt').hidden = true;
   updateEditorPreview();
   $(`day-${day}`)?.classList.add('is-editing');
   openSheet('editor-dialog');
   // Keep the keyboard closed until a field is selected on iPhone.
-  const focused = focusId && [...$('entry-fields').children].find(card => card.dataset.id === focusId);
   if (focused) {
     const amount = focused.querySelector('.entry-amount');
     amount.focus();
@@ -733,7 +822,7 @@ function discardEditorDraft() {
 
 $('editor-close').addEventListener('click', requestEditorClose);
 $('editor-dialog').addEventListener('cancel', event => { event.preventDefault(); requestEditorClose(); });
-$('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; $('entry-fields').querySelector('input')?.focus(); });
+$('keep-editing').addEventListener('click', () => { $('discard-prompt').hidden = true; ($('entry-fields').querySelector('.entry-body:not([hidden]) .entry-name') || $('editor-close')).focus(); });
 $('discard-changes').addEventListener('click', discardEditorDraft);
 
 // Pull down anywhere in the sheet. Native scrolling wins until the sheet is at its top.
@@ -746,7 +835,7 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
     sheet.classList.remove('is-dragging');
     sheet.style.setProperty('--sheet-drag-y', '0px');
   };
-  const dismiss = distance => {
+  const dismiss = (distance, velocity) => {
     rememberDraft();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !sheet.animate) {
       resetDrag();
@@ -756,7 +845,7 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
     dismissAnimation = sheet.animate([
       { transform: `translateY(${distance}px)` },
       { transform: 'translateY(100vh)' }
-    ], { duration: 180, easing: 'cubic-bezier(.3, 0, .7, .4)', fill: 'forwards' });
+    ], { duration: Math.max(105, Math.min(280, (sheet.offsetHeight - distance) / (1.55 + Math.max(0, velocity)))), easing: 'cubic-bezier(.25, .35, .65, 1)', fill: 'forwards' });
     resetDrag();
     dismissAnimation.finished.then(() => closeSheet('editor-dialog', false)).catch(() => {});
   };
@@ -815,7 +904,7 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
       // A fresh pointer/touch start clears this, so the next deliberate tap works.
       suppressClickUntil = event.timeStamp + 500;
     }
-    if (active && (distance >= 100 || (distance >= 40 && velocity > .65))) dismiss(distance);
+    if (active && (distance >= 100 || (distance >= 40 && velocity > .65))) dismiss(distance, velocity);
     else resetDrag();
     if (kind === 'pointer') sheet.releasePointerCapture?.(id);
   };
@@ -878,11 +967,15 @@ $('editor-form').addEventListener('submit', event => {
       const name = card.querySelector('.entry-name').value.trim();
       const amount = card.querySelector('.entry-amount').value.trim();
       if (!name && !amount) continue;
-      if (!name) { card.querySelector('.entry-name').focus(); throw new Error(`Give item ${index + 1} a name.`); }
-      if (!amount) { card.querySelector('.entry-amount').focus(); throw new Error(`Enter an amount for ${name}.`); }
+      const reveal = selector => {
+        expandEntry(card);
+        card.querySelector(selector).focus();
+      };
+      if (!name) { reveal('.entry-name'); throw new Error(`Give item ${index + 1} a name.`); }
+      if (!amount) { reveal('.entry-amount'); throw new Error(`Enter an amount for ${name}.`); }
       let cents;
-      try { cents = moneyToCents(amount); } catch (error) { card.querySelector('.entry-amount').focus(); throw error; }
-      if (cents < 0) throw new Error('Enter a positive amount, then choose Outgoing or Income.');
+      try { cents = moneyToCents(amount); } catch (error) { reveal('.entry-amount'); throw error; }
+      if (cents < 0) { reveal('.entry-amount'); throw new Error('Enter a positive amount, then choose Outgoing or Income.'); }
       items.push({ id: card.dataset.id, name, cents: card.querySelector('input:checked').value === 'outgoing' ? -cents : cents });
     }
     const previous = clone(plan);
@@ -918,7 +1011,15 @@ $('today-button').addEventListener('click', () => {
   row.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   row.querySelector('button').focus({ preventScroll: true });
   row.classList.remove('flash');
-  requestAnimationFrame(() => row.classList.add('flash'));
+  if (coinReduceMotion.matches) return;
+  let last = window.scrollY, stable = 0;
+  const settle = () => {
+    stable = window.scrollY === last ? stable + 1 : 0;
+    last = window.scrollY;
+    if (stable >= 4) row.classList.add('flash');
+    else requestAnimationFrame(settle);
+  };
+  requestAnimationFrame(settle);
 });
 
 function openPayday(previous) {

@@ -708,3 +708,43 @@ test('payday saves optional positive income on the chosen day and Undo restores 
     assert.deepEqual(a.saved(), original());
   }
 });
+
+test('multiple items show the largest absolute amount by name and preserve the original order in the editor', async () => {
+  const plan = original();
+  plan.entries[1].unshift({id:'refund', name:'Refund', cents:500});
+  const a = app(plan);
+  const day = a.$('day-1');
+  assert.equal(day.querySelector('.day-name').textContent, 'Mortgage');
+  assert.equal(day.querySelector('.item-count').textContent, '+1');
+  assert.match(day.querySelector('.day-net').textContent, /995\.25/);
+  await day.querySelector('button').click();
+  const [first, second] = a.$('entry-fields').children;
+  assert.equal(first.querySelector('.summary-name').textContent, 'Refund');
+  assert.ok([first,second].every(card => card.querySelector('.entry-body').hidden));
+  await first.querySelector('.entry-summary').click();
+  first.querySelector('.entry-amount').value = '';
+  await second.querySelector('.entry-summary').click();
+  assert.ok(first.querySelector('.entry-body').hidden);
+  assert.equal(second.querySelector('.entry-body').hidden, false);
+  await submit(a.$('editor-form'));
+  assert.equal(first.querySelector('.entry-body').hidden, false);
+  assert.deepEqual(a.saved(), plan);
+  await first.querySelector('.remove-item').click();
+  assert.equal(second.querySelector('.entry-body').hidden, false);
+  assert.equal(second.querySelector('.entry-summary').hidden, true);
+});
+
+test('footer follows the overview crossing the top of the screen', () => {
+  let observe;
+  const a = app(original(), false, null, {
+    IntersectionObserver: class {
+      constructor(fn) { observe = bottom => fn([{boundingClientRect:{bottom}}]); }
+      observe() {}
+    }
+  });
+  const bar = a.$('balance-bar');
+  observe(-5);
+  assert.equal(bar.classList.contains('compact'), false);
+  observe(80);
+  assert.equal(bar.classList.contains('compact'), true);
+});
