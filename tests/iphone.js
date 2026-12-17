@@ -1,0 +1,101 @@
+// Run against the local, cache-free preview in fresh browser contexts.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const { webkit, chromium } = createRequire(import.meta.url)('playwright');
+const { BUDGET_PORT = 4174, CHROME_PATH } = process.env;
+const browser = CHROME_PATH
+  ? await chromium.launch({ executablePath: CHROME_PATH, args: ['--disable-crash-reporter', '--disable-gpu'] })
+  : await webkit.launch();
+try {
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932]]) {
+    const page = await browser.newPage({
+      viewport: { width, height }, hasTouch: true, isMobile: true,
+      colorScheme: width >= 390 ? 'dark' : 'light',
+      reducedMotion: width === 375 ? 'reduce' : 'no-preference'
+    });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(4500);
+    const tap = selector => page.locator(selector).tap();
+    const fits = async () => assert.equal(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll('dialog[open]')].every(d => d.scrollWidth <= d.clientWidth + 1)), true);
+    await page.goto('http://127.0.0.1:' + BUDGET_PORT + '/_preview/');
+    await fits();
+    await page.fill('#setup-name', 'Pay');
+    await page.fill('#setup-amount', '3000');
+    await tap('#setup-dialog .primary');
+    await tap('#day-25 .day-net');
+    assert.equal(await page.locator('.entry-amount').evaluate(el => el === document.activeElement), true);
+    await page.fill('.entry-amount', '3200');
+    await page.reload();
+    await tap('#day-25 .day-row');
+    assert.equal(await page.inputValue('.entry-amount'), '3200');
+    await tap('#editor-form .primary');
+    await tap('#day-26 .day-row');
+    await page.fill('.entry-name', 'Netf');
+    await tap('.name-suggestion:first-child');
+    assert.equal(await page.inputValue('.entry-name'), 'Netflix');
+    await page.fill('.entry-amount', '3300');
+    await fits();
+    await tap('#editor-form .primary');
+    await page.waitForSelector('#editor-dialog', { state: 'hidden' });
+    assert.equal(await page.locator('#day-26.below-zero').count(), 1);
+    await page.locator('#day-26').evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const rect = await page.locator('#day-26').boundingBox();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 86, y, { steps: 6 });
+    await page.mouse.up();
+    await tap('#day-26.revealed .row-actions button:first-child');
+    await tap('.move-grid button:nth-child(27)');
+    assert.match(await page.innerText('#day-27'), /Netflix/);
+    await tap('#undo-button');
+    assert.match(await page.innerText('#day-26'), /Netflix/);
+    if (CHROME_PATH && width === 390) {
+      // Only Chromium exposes touch injection through the DevTools protocol.
+      const client = await page.context().newCDPSession(page);
+      const touch = (type, x, y) => client.send('Input.dispatchTouchEvent', {
+        type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }]
+      });
+      const source = await page.locator('#day-26').boundingBox();
+      const finger = Math.round(source.y + source.height / 2);
+      await touch('touchStart', 150, finger);
+      await page.waitForSelector('#day-26.moving');
+      await touch('touchMove', 150, finger + 75);
+      await page.waitForSelector('#day-27.drop-target');
+      await touch('touchEnd');
+      assert.match(await page.innerText('#day-27'), /Netflix/);
+      await tap('#undo-button');
+      await touch('touchStart', 150, finger);
+      await touch('touchMove', 150, finger - 56);
+      await touch('touchEnd');
+      assert.match(await page.innerText('#day-26'), /Netflix/);
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      await page.reload();
+    }
+    await tap('#settings-button');
+    await tap('#appearance-button');
+    await fits();
+    await tap('[aria-label="Violet"]');
+    await tap('#appearance-done');
+    await tap('#settings-button');
+    await tap('#reset-button');
+    await tap('#confirm-proceed');
+    await tap('#payday-cancel');
+    await page.reload();
+    await tap('#settings-button');
+    await tap('#restore-button');
+    await tap('#confirm-proceed');
+    assert.match(await page.innerText('#day-26'), /Netflix/);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--theme-hue').trim()), '295');
+    await fits();
+    assert.deepEqual(errors, []);
+    console.log(width + ' x ' + height + ' passed');
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

@@ -75,14 +75,16 @@
         <button class="icon-button" id="settings-button" type="button" aria-label="Settings" aria-expanded="false" aria-controls="settings-menu"><svg aria-hidden="true"><use href="#i-settings"/></svg></button>
         <div class="settings-menu" id="settings-menu" hidden>
           <button type="button" id="appearance-button" aria-haspopup="dialog" aria-controls="appearance-dialog"><svg aria-hidden="true"><use href="#i-appearance"/></svg>Appearance</button>
+          <button type="button" id="restore-button" hidden>Restore previous plan</button>
           <button type="button" id="reset-button" class="danger-text" aria-haspopup="dialog" aria-controls="confirm-dialog"><svg aria-hidden="true"><use href="#i-trash"/></svg>Reset plan</button>
+          <small id="version">Budget 2.1.0</small>
         </div>
       </div>
     </footer>
   </div>
   <dialog id="setup-dialog" class="sheet" aria-labelledby="setup-title">
     <form id="setup-form">
-      <div class="sheet-handle" aria-hidden="true"></div><svg class="brand-mark setup-mark" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="setup-loop" x1="30" y1="7" x2="9" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#16866c"/><stop offset=".55" stop-color="#67bca2"/><stop offset="1" stop-color="#bddccd"/></linearGradient></defs><path d="M25.24 7.03A14 14 0 1 1 15.67 6.69" fill="none" stroke="url(#setup-loop)" stroke-width="3.6" stroke-linecap="round"/></svg>
+      <div class="sheet-handle" aria-hidden="true"></div><img class="setup-mark" alt="" src="./icons/icon.svg" width="72" height="72">
       <h2 id="setup-title">Setup</h2>
       <label class="field">Payday<select id="setup-payday" name="payDay" required></select></label>
       <label class="field">Income name<input id="setup-name" name="name" type="text" placeholder="Salary" maxlength="100" autocomplete="off" required></label>
@@ -103,6 +105,15 @@
   <dialog id="appearance-dialog" class="confirmation" aria-labelledby="appearance-title">
     <h2 id="appearance-title">Appearance</h2>
     <div class="appearance-options" role="group" aria-label="Colour mode"><button type="button" class="appearance-choice" id="appearance-light" aria-pressed="false"><span class="theme-swatch swatch-light" aria-hidden="true"></span>Light</button><button type="button" class="appearance-choice" id="appearance-dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Dark</button><button type="button" class="appearance-choice" id="appearance-system" aria-pressed="false"><span class="theme-swatch swatch-system" aria-hidden="true"></span>System</button></div>
+    <div id="accents" role="group" aria-label="Accent colour"></div>
+    <button class="secondary full-width" type="button" id="tilt" aria-pressed="false" hidden>Coin tilt</button>
+    <p id="tilt-error" class="form-error" hidden role="alert"></p>
+    <button type="button" class="primary full-width" id="appearance-done">Done</button>
+  </dialog>
+  <dialog class="confirmation" id="item-dialog" aria-labelledby="item-title">
+    <h2 id="item-title"></h2>
+    <div id="item-choices"></div>
+    <button class="secondary full-width" id="item-cancel" type="button">Cancel</button>
   </dialog>
   <dialog id="payday-dialog" class="confirmation" aria-labelledby="payday-title">
     <form id="payday-form">

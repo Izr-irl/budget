@@ -14,7 +14,7 @@ function app(initial = original(), raw = false, initialLegacy = null, runtime = 
   const values = new Map(initial === null ? [] : [[budget.DATA_KEY, raw ? initial : JSON.stringify(initial)]]);
   if (initialLegacy !== null) values.set(budget.LEGACY_KEY, JSON.stringify(initialLegacy));
   if (runtime.savedAppearance) values.set('budgetAppearance', runtime.savedAppearance);
-  const storage = { getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
+  const storage = { removeItem: key => values.delete(key), getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
   const document = createDocument(html);
   const window = new Element('window');
   const context = { ...budget, ...names, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
@@ -54,6 +54,60 @@ test('a coin swipe spins in the gesture direction and ignores taps, cancelled sw
   ]);
   assert.ok(spins[0].duration > spins[1].duration);
   assert.equal(spins[0].composite, 'add');
+});
+
+test('strike position changes coin roll while faster flicks increase angular velocity', async () => {
+  const a = app(original(), false, null, { matchMedia: () => ({matches:false}) });
+  const coin = a.$('overview-coin');
+  coin.getBoundingClientRect = () => ({top:0,left:0,width:100,height:100});
+  coin.setPointerCapture = () => {};
+  const spins = [];
+  a.$('coin-flick').animate = (frames, options) => spins.push({ end: frames[1].transform, ...options });
+  for (const [y, duration] of [[25,150],[25,125],[75,125]]) {
+    await coin.fire('pointerdown', {pointerId:1,isPrimary:true,button:0,clientX:20,clientY:y,timeStamp:0});
+    await coin.fire('pointerup', {pointerId:1,clientX:80,clientY:y,timeStamp:duration});
+  }
+  assert.ok(spins[1].duration < spins[0].duration);
+  assert.match(spins[1].end, /, 0\.5,/);
+  assert.match(spins[2].end, /, -0\.5,/);
+});
+
+test('moving an item appends to the destination and Undo restores both days', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('.row-actions').children[0].click();
+  await a.$('item-choices').querySelector('.move-grid').children[24].click();
+  assert.equal(a.saved().entries[1], undefined);
+  assert.deepEqual(a.saved().entries[25], [...original().entries[25], ...original().entries[1]]);
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), original());
+});
+
+test('draft survives relaunch, blocks a conflicting move, and is removed on Save', async () => {
+  const first = app();
+  await first.$('day-1').querySelector('button').click();
+  first.$('entry-fields').querySelector('.entry-name').value = 'New name';
+  await first.$('entry-fields').fire('input');
+  const a = app(original(), false, null, {localStorage:first.storage});
+  await a.$('day-25').querySelector('.row-actions').children[0].click();
+  await a.$('item-choices').querySelector('.move-grid').children[0].click();
+  assert.deepEqual(first.saved(), original());
+  await a.$('day-1').querySelector('button').click();
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, 'New name');
+  await submit(a.$('editor-form'));
+  assert.equal(first.saved().entries[1][0].name, 'New name');
+  assert.equal(first.storage.getItem('budgetDraftV2:1'), null);
+});
+
+test('a reset backup survives reopening after Undo expires', async () => {
+  const first = app();
+  await first.$('reset-button').click();
+  await submit(first.$('confirm-form'));
+  const a = app(first.saved(), false, null, {localStorage:first.storage});
+  await a.$('settings-button').click();
+  assert.equal(a.$('restore-button').hidden, false);
+  await a.$('restore-button').click();
+  await submit(a.$('confirm-form'));
+  assert.deepEqual(first.saved(), original());
 });
 
 test('existing plan opens directly, with all days and decimal amounts', () => {
@@ -390,6 +444,38 @@ test('deployed installs still register the offline service worker', () => {
   const registrations = [];
   app(original(), false, null, {navigator:{serviceWorker:{register:async url => registrations.push(url)}},location:{hostname:'budget.example'}});
   assert.deepEqual(registrations, ['./sw.js']);
+});
+
+test('an installed update waits for the editor and an active Undo before reloading', async () => {
+  const events = {};
+  const timers = [];
+  let reloads = 0;
+  let activations = 0;
+  const reg = { addEventListener() {}, update: async () => {} };
+  const worker = { controller: {}, register: async () => reg,
+    addEventListener: (name, fn) => { events[name] = fn; } };
+  const window = new Element('window');
+  window.setInterval = () => {};
+  const a = app(original(), false, null, {
+    navigator: { serviceWorker: worker }, window,
+    location: { hostname: 'example.test', reload: () => reloads++ },
+    MutationObserver: class { observe() {} },
+    setTimeout: fn => timers.push(fn)
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await a.$('day-1').querySelector('button').click();
+  reg.waiting = { postMessage: message => { if (message === 'ACTIVATE') activations++; } };
+  await window.fire('online');
+  assert.equal(activations, 0);
+  await a.$('editor-close').click();
+  assert.equal(activations, 1);
+  await a.$('day-1').querySelector('button').click();
+  await a.$('clear-day').click();
+  events.controllerchange();
+  assert.equal(reloads, 0);
+  timers.at(-1)();
+  await window.fire('online');
+  assert.equal(reloads, 1);
 });
 
 test('the footer settings menu opens and dismisses, and Today is a separate button', async () => {
