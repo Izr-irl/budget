@@ -95,8 +95,22 @@ test('full funds use colours beyond sRGB in both appearances', () => {
   }
 });
 
-test('negative balance text stays readable on the neutral endpoint', () => {
+test('row text stays readable across all accents and the red deficit scale', () => {
   for (const palette of [light, dark]) {
+    for (const hue of [189, 245, 295, 85, 150]) {
+      const theme = { ...palette, '--theme-hue': String(hue) };
+      for (let i = 0; i <= 100; i++) {
+        const rgb = linearRgb(...rowChannels(theme, i / 100));
+        const red = linearRgb(Number(theme['--day-lightness-empty']), .024 + .062 * i / 100, 12);
+        const clip = values => values.map(v => Math.max(0, Math.min(1, v)));
+        for (const token of ['--ink', '--secondary']) {
+          const text = clip(textRgb(theme, token));
+          assert.ok(contrast(clip(rgb), text) >= 4.5, token + ' at hue ' + hue);
+          assert.ok(contrast(clip(red), text) >= 4.5);
+        }
+        assert.ok(contrast(clip(red), clip(textRgb(theme, '--danger'))) >= 4.5);
+      }
+    }
     const neutral = linearRgb(...rowChannels(palette, 0));
     assert.ok(contrast(neutral, textRgb(palette, '--danger')) >= 4.5);
   }

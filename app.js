@@ -1,10 +1,10 @@
-import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
+import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, validatePlan, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
 import { NAME_SUGGESTIONS, suggestNames } from './names.js';
 
 const $ = id => document.getElementById(id);
 
 const coinRotor = $('coin-rotor');
-const coinFacets = 32;
+const coinFacets = 48;
 for (let index = 0; index < coinFacets; index++) {
   const facet = document.createElement('span');
   facet.className = 'coin-facet';
@@ -17,12 +17,56 @@ const coinFlick = $('coin-flick');
 const coinReduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let coinIdleAnimation;
 let coinSwipe = null;
+let coinVisible = true;
+let tiltEnabled = false;
+let tiltOrigin;
+function tiltCoin({ beta, gamma }) {
+  if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+  tiltOrigin ??= { beta, gamma };
+  const shift = delta => Math.max(-35, Math.min(35, delta * 1.5)) + '%';
+  coin.style.setProperty('--tilt-x', shift(gamma - tiltOrigin.gamma));
+  coin.style.setProperty('--tilt-y', shift(tiltOrigin.beta - beta));
+}
+function syncMotion() {
+  const running = coinVisible && !document.hidden && !coinReduceMotion.matches;
+  for (const animation of coin.getAnimations?.({ subtree: true }) || []) {
+    if (running) animation.play();
+    else animation.pause();
+  }
+  window.removeEventListener?.('deviceorientation', tiltCoin);
+  if (running && tiltEnabled) window.addEventListener('deviceorientation', tiltCoin);
+  else {
+    tiltOrigin = null;
+    coin.style.setProperty('--tilt-x', '0%');
+    coin.style.setProperty('--tilt-y', '0%');
+  }
+  $('tilt').hidden = !window.DeviceOrientationEvent || coinReduceMotion.matches;
+}
+if (window.IntersectionObserver) {
+  new window.IntersectionObserver(([entry]) => {
+    coinVisible = entry.isIntersecting;
+    syncMotion();
+  }).observe(coin);
+}
+document.addEventListener('visibilitychange', syncMotion);
+$('tilt').addEventListener('click', async () => {
+  errorAt('tilt-error');
+  try {
+    const sensor = window.DeviceOrientationEvent;
+    if (!tiltEnabled && sensor.requestPermission && await sensor.requestPermission() !== 'granted') throw new Error();
+    tiltEnabled = !tiltEnabled;
+    $('tilt').setAttribute('aria-pressed', String(tiltEnabled));
+    $('tilt').textContent = tiltEnabled ? 'Coin tilt on' : 'Coin tilt off';
+    syncMotion();
+  } catch { errorAt('tilt-error', 'Motion access unavailable.'); }
+});
 
 function updateCoinMotion() {
   if (coinReduceMotion.matches) {
     coinSwipe = null;
     coinIdleAnimation?.cancel();
     coinIdleAnimation = undefined;
+    syncMotion();
     coinFlick.getAnimations?.().forEach(animation => animation.cancel());
     return;
   }
@@ -31,6 +75,7 @@ function updateCoinMotion() {
     { transform: 'rotateX(18deg) rotateY(-27deg) rotateZ(-14deg)' },
     { transform: 'rotateX(378deg) rotateY(693deg) rotateZ(346deg)' }
   ], { duration: 54000, iterations: Infinity });
+  syncMotion();
 }
 updateCoinMotion();
 coinReduceMotion.addEventListener?.('change', updateCoinMotion);
@@ -52,13 +97,18 @@ coin.addEventListener('pointerup', event => {
   if (distance < 14) return;
 
   const speed = distance / Math.max(1, event.timeStamp - time);
-  const turns = speed > 0.9 ? 2 : 1;
-  // Rotate around the axis perpendicular to the swipe. Whole turns settle back to the base pose.
-  const axis = `${-dy / distance}, ${dx / distance}, 0`;
+  // Offset from the centre adds torque around the face normal.
+  const rect = coin.getBoundingClientRect?.();
+  const roll = rect?.width ? ((x - rect.left - rect.width / 2) * dy -
+    (y - rect.top - rect.height / 2) * dx) / (distance * rect.width / 2) : 0;
+  const axis = [-dy / distance, dx / distance, roll].join(', ');
+  const momentum = Math.min(3, speed) * Math.hypot(1, roll);
+  const turns = Math.min(4, Math.max(1, Math.round(1.3 * momentum)));
+  const duration = turns * 1200 / (0.55 + momentum);
   coinFlick.animate([
     { transform: `rotate3d(${axis}, 0deg)` },
     { transform: `rotate3d(${axis}, ${360 * turns}deg)` }
-  ], { duration: 820 + 300 * turns, easing: 'cubic-bezier(.15, .55, .3, 1)', composite: 'add' });
+  ], { duration, easing: 'cubic-bezier(.15, .55, .3, 1)', composite: 'add' });
 });
 
 for (const eventName of ['pointercancel', 'lostpointercapture']) {
@@ -77,6 +127,36 @@ let editorSnapshot = '';
 let editingDay = null;
 let editorBaseEntries = '';
 const editorDrafts = new Map();
+const draftKey = day => 'budgetDraftV2:' + day;
+function loadDraft(day) {
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey(day)));
+    if (draft && typeof draft.baseEntries === 'string' && Array.isArray(draft.cards) &&
+        draft.cards.length <= 1000 && draft.cards.every(card => card &&
+          typeof card.id === 'string' && typeof card.name === 'string' &&
+          typeof card.amount === 'string' && ['income', 'outgoing'].includes(card.type))) {
+      editorDrafts.set(day, draft);
+    } else editorDrafts.delete(day);
+  } catch { /* An unreadable draft must never prevent loading the plan. */ }
+}
+for (let day = 1; day <= 31; day++) loadDraft(day);
+
+function forgetDraft(day) {
+  editorDrafts.delete(day);
+  try { localStorage.removeItem?.(draftKey(day)); } catch {}
+}
+function clearDrafts() {
+  for (const day of editorDrafts.keys()) forgetDraft(day);
+}
+function rememberDraft() {
+  if (!editingDay || editorStale || $('editor-dialog')._exitAnimation) return;
+  const cards = editorValue();
+  if (editorFingerprint(cards) === editorSnapshot) return forgetDraft(editingDay);
+  const draft = { cards, baseEntries: editorBaseEntries };
+  editorDrafts.set(editingDay, draft);
+  try { localStorage.setItem(draftKey(editingDay), JSON.stringify(draft)); }
+  catch { errorAt('editor-error', 'Draft available in this window only.'); }
+}
 let editorStale = false;
 let undoPlan = null;
 let toastTimer;
@@ -98,6 +178,8 @@ function closeSettings(restoreFocus = false) {
 
 settingsButton.addEventListener('click', () => {
   if (!settingsMenu.hidden) { closeSettings(); return; }
+  const backup = previousPlan();
+  $('restore-button').hidden = !backup || JSON.stringify(backup) === JSON.stringify(plan);
   settingsMenu.hidden = false;
   settingsButton.setAttribute('aria-expanded', 'true');
 });
@@ -129,6 +211,27 @@ function paintAppearance() {
   }
   $('appearance-button').setAttribute('aria-label', 'Appearance: ' + appearanceChoice);
 }
+const palette = { Teal: 189, Blue: 245, Violet: 295, Gold: 85, Green: 150 };
+function paintAccent(name) {
+  document.documentElement.style.setProperty('--theme-hue', String(palette[name]));
+  for (const button of $('accents').children) button.setAttribute('aria-pressed', String(button.dataset.name === name));
+}
+for (const [name, hue] of Object.entries(palette)) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.name = name;
+  button.setAttribute('aria-label', name);
+  button.style.setProperty('--hue', String(hue));
+  button.addEventListener('click', () => {
+    paintAccent(name);
+    try { localStorage.setItem('budgetAccent', name); } catch { toast('Colour could not be saved'); }
+  });
+  $('accents').append(button);
+}
+let accent;
+try { accent = localStorage.getItem('budgetAccent'); } catch {}
+paintAccent(Object.hasOwn(palette, accent) ? accent : 'Teal');
+$('appearance-done').addEventListener('click', () => closeSheet('appearance-dialog'));
 paintAppearance();
 systemAppearance.addEventListener?.('change', () => { if (appearanceChoice === 'system') paintAppearance(); });
 $('appearance-button').addEventListener('click', () => {
@@ -211,17 +314,22 @@ function toast(message, previous = null) {
 
 function commit(next, { recovery = false } = {}) {
   if (localStorage.getItem(DATA_KEY) !== lastSaved) throw new Error('Plan changed in another Budget window. Close and reopen this editor.');
-  if (recovery) {
+  if (recovery && (!plan || Object.keys(plan.entries).length || !previousPlan())) {
     localStorage.setItem(RECOVERY_KEY, JSON.stringify({ current: localStorage.getItem(DATA_KEY), legacy: localStorage.getItem(LEGACY_KEY) }));
   }
   const saved = savePlan(localStorage, next);
   plan = saved;
   lastSaved = JSON.stringify(saved);
-  render();
+  render(true);
 }
 
-function render() {
+function render(animate = false) {
   if (!plan) return;
+  const before = new Map();
+  if (animate && !coinReduceMotion.matches && typeof getComputedStyle === 'function') {
+    for (const li of $('day-list').children) before.set(li.id, getComputedStyle(li.querySelector('.day-row')).backgroundColor);
+  }
+  closeActions();
   const summary = summarize(plan);
   const formatted = money(summary.balance);
   const decimalIndex = formatted.lastIndexOf('.');
@@ -249,6 +357,7 @@ function render() {
     button.className = 'day-row';
     button.type = 'button';
     button.style.setProperty('--balance-strength', String(row.strength));
+    if (row.balance < 0) button.style.setProperty('--deficit', String(Math.min(1, -row.balance / (summary.income || summary.outgoings || 1))));
     button.innerHTML = '<span class="day-date"></span><span class="day-description"><span class="day-name"></span><span class="day-detail"></span></span><span class="day-balance"></span>';
     const date = button.querySelector('.day-date');
     date.append(document.createTextNode(String(row.day)));
@@ -272,11 +381,23 @@ function render() {
     balance.textContent = money(row.balance);
     balance.classList.toggle('negative', row.balance < 0);
     button.setAttribute('aria-label', `${ordinal(row.day)}${row.day === today ? ', today' : ''}${row.day === plan.payDay ? ', payday' : ''}. ${row.items.length ? row.items.map(item => `${item.name}, ${signedMoney(item.cents)}`).join('; ') : 'No items'}. Balance ${money(row.balance)}. Add or edit items.`);
-    button.addEventListener('click', () => openEditor(row.day));
     li.append(button);
+    bindRow(li, button, row);
     fragment.append(li);
   }
   $('day-list').replaceChildren(fragment);
+  if (before.size) {
+    let delay = 0;
+    for (const li of $('day-list').children) {
+      const row = li.querySelector('.day-row');
+      const from = before.get(li.id);
+      const to = getComputedStyle(row).backgroundColor;
+      if (!from || from === to) continue;
+      row.animate?.([{ backgroundColor: from }, { backgroundColor: to }],
+        { duration: 360, delay, easing: 'ease-out', fill: 'backwards' });
+      delay += 10;
+    }
+  }
 }
 
 for (const id of ['setup-payday', 'payday-value']) {
@@ -286,6 +407,182 @@ for (const id of ['setup-payday', 'payday-value']) {
     option.textContent = ordinal(day);
     $(id).append(option);
   }
+}
+
+let revealedRow;
+function closeActions() {
+  revealedRow?.classList.remove('revealed');
+  revealedRow = null;
+}
+document.addEventListener('pointerdown', event => {
+  if (revealedRow && event.target.closest?.('li') !== revealedRow) closeActions();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeActions();
+});
+$('item-cancel').addEventListener('click', () => closeSheet('item-dialog'));
+
+function chooseItem(row, title, action) {
+  if (row.items.length === 1) return action(row.items[0]);
+  $('item-title').textContent = title;
+  $('item-choices').replaceChildren();
+  for (const item of row.items) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = item.name + '  ' + signedMoney(item.cents);
+    button.addEventListener('click', () => {
+      closeSheet('item-dialog');
+      action(item);
+    });
+    $('item-choices').append(button);
+  }
+  openSheet('item-dialog');
+}
+
+function moveItem(row, destination = null) {
+  closeActions();
+  chooseItem(row, 'Move item', item => {
+    const move = day => {
+      try {
+        if (row.items !== plan.entries[row.day]) throw new Error('Plan changed. Try again.');
+        if ([row.day, day].some(d => editorDrafts.get(d)?.baseEntries === JSON.stringify(plan.entries[d] || []))) {
+          throw new Error('Save or discard edits on the ' + ordinal(row.day) + ' and ' + ordinal(day) + ' first.');
+        }
+        const previous = plan;
+        const removed = updateDay(plan, row.day, row.items.filter(i => i.id !== item.id));
+        commit(updateDay(removed, day, [item], true));
+        toast('Moved to ' + ordinal(day), previous);
+      } catch (error) { toast(error.message); }
+    };
+    if (destination) return move(destination);
+    $('item-title').textContent = 'Move ' + item.name;
+    $('item-choices').replaceChildren();
+    const grid = document.createElement('div');
+    grid.className = 'move-grid';
+    for (let day = 1; day <= 31; day++) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = day === row.day;
+      button.textContent = day;
+      button.addEventListener('click', () => { closeSheet('item-dialog'); move(day); });
+      grid.append(button);
+    }
+    $('item-choices').append(grid);
+    openSheet('item-dialog');
+  });
+}
+
+function bindRow(li, button, row) {
+  let gesture;
+  let suppressUntil = 0;
+  button.addEventListener('click', event => {
+    if (event.detail && event.timeStamp < suppressUntil) return;
+    if (revealedRow) return closeActions();
+    if (event.target?.closest?.('.day-net')) {
+      chooseItem(row, 'Edit amount', item => openEditor(row.day, item.id));
+    } else openEditor(row.day);
+  });
+  if (!row.items.length) return;
+  const actions = document.createElement('div');
+  actions.className = 'row-actions';
+  for (const [label, action] of [['Move', () => moveItem(row)], ['Add', () => {
+    closeActions();
+    openEditor(row.day);
+    addField(undefined, true);
+  }]]) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.textContent = label;
+    control.setAttribute('aria-label', label + ' item, ' + ordinal(row.day));
+    control.addEventListener('click', action);
+    actions.append(control);
+  }
+  li.append(actions);
+  const targetAt = () => {
+    const g = gesture;
+    if (!button.isConnected) return;
+    const target = document.elementFromPoint(g.x, g.y)?.closest('.day-list li');
+    if (target !== g.target) {
+      g.target?.classList.remove('drop-target');
+      g.target = target === li ? null : target;
+      g.target?.classList.add('drop-target');
+    }
+    const edge = g.y < 60 ? -7 : g.y > window.innerHeight - 125 ? 7 : 0;
+    if (edge) window.scrollBy(0, edge);
+    g.frame = requestAnimationFrame(targetAt);
+  };
+  const drag = () => {
+    gesture.dragging = true;
+    li.classList.add('moving');
+    targetAt();
+  };
+  const start = (point, touch) => {
+    suppressUntil = 0;
+    gesture = { x: point.clientX, y: point.clientY, startX: point.clientX, startY: point.clientY, touch };
+    if (touch) gesture.timer = setTimeout(drag, 360);
+  };
+  const finish = (event, cancel = false) => {
+    const g = gesture;
+    if (!g) return;
+    gesture = null;
+    clearTimeout(g.timer);
+    if (g.frame != null) cancelAnimationFrame(g.frame);
+    li.classList.remove('moving');
+    g.target?.classList.remove('drop-target');
+    if (!g.dragging && !g.swiping) return;
+    suppressUntil = event.timeStamp + 500;
+    closeActions();
+    if (cancel) return;
+    if (g.dragging) {
+      const target = document.elementFromPoint(g.x, g.y)?.closest('.day-list li');
+      if (target && target !== li) moveItem(row, Number(target.id.slice(4)));
+    }
+    if (g.swiping && g.x - g.startX < -36) {
+      revealedRow = li;
+      li.classList.add('revealed');
+    }
+  };
+  const track = (point, event) => {
+    const g = gesture;
+    if (!g) return;
+    g.x = point.clientX;
+    g.y = point.clientY;
+    if (!g.dragging && !g.swiping) {
+      const dx = Math.abs(g.x - g.startX);
+      const dy = Math.abs(g.y - g.startY);
+      if (Math.max(dx, dy) < 8) return;
+      clearTimeout(g.timer);
+      if (dx > dy) g.swiping = true;
+      else if (g.touch) return finish(event, true);
+      else drag();
+    }
+    if (event.cancelable) event.preventDefault();
+  };
+  button.addEventListener('touchstart', event => {
+    finish(event, true);
+    if (event.touches.length === 1) start(event.touches[0], true);
+  }, { passive: true });
+  button.addEventListener('touchmove', event => {
+    if (event.touches.length !== 1) return finish(event, true);
+    track(event.touches[0], event);
+  }, { passive: false });
+  button.addEventListener('touchend', event => finish(event));
+  button.addEventListener('touchcancel', event => finish(event, true));
+  button.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' || event.button !== 0) return;
+    start(event, false);
+    event.target.setPointerCapture(event.pointerId);
+  });
+  button.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'touch') track(event, event);
+  });
+  button.addEventListener('pointerup', event => {
+    if (event.pointerType === 'touch') return;
+    finish(event);
+  });
+  button.addEventListener('lostpointercapture', event => {
+    if (event.pointerType !== 'touch') finish(event, true);
+  });
 }
 
 function attachNameAutocomplete(input, incomeOnly = false) {
@@ -341,6 +638,7 @@ function attachNameAutocomplete(input, incomeOnly = false) {
   const choose = index => {
     if (popup.hidden || index < 0 || index >= matches.length) return;
     input.value = matches[index];
+    if (input.closest('.entry-card')) rememberDraft();
     close();
   };
 
@@ -448,9 +746,13 @@ function addField({ id, name = '', amount = '', type = 'outgoing' } = {}, focus 
     card.remove();
     (next?.querySelector('.entry-name') || $('another-item')).focus();
     updateEditorPreview();
+    rememberDraft();
   });
   $('entry-fields').append(card);
-  if (focus) card.querySelector('.entry-name').focus();
+  if (focus) {
+    card.querySelector('.entry-name').focus();
+    rememberDraft();
+  }
 }
 
 function editorValue() {
@@ -481,7 +783,9 @@ function updateEditorPreview() {
 }
 $('entry-fields').addEventListener('input', updateEditorPreview);
 
-function openEditor(day) {
+$('entry-fields').addEventListener('input', rememberDraft);
+
+function openEditor(day, focusId) {
   if (!plan) return;
   activeNameAutocomplete?.close();
   editingDay = day;
@@ -489,7 +793,7 @@ function openEditor(day) {
   editorBaseEntries = JSON.stringify(items);
   const draft = editorDrafts.get(editingDay);
   const restored = draft?.baseEntries === editorBaseEntries ? draft : null;
-  if (!restored) editorDrafts.delete(editingDay);
+  if (!restored && draft) forgetDraft(editingDay);
   const row = summarize(plan).rows.find(value => value.day === day);
   editorStartBalance = row.balance - row.net;
   $('editor-dialog')._originDay = day;
@@ -509,7 +813,13 @@ function openEditor(day) {
   $(`day-${day}`)?.classList.add('is-editing');
   openSheet('editor-dialog');
   // Keep the keyboard closed until a field is selected on iPhone.
-  $('editor-close').focus({ preventScroll: true });
+  const focused = focusId && [...$('entry-fields').children].find(card => card.dataset.id === focusId);
+  if (focused) {
+    const amount = focused.querySelector('.entry-amount');
+    amount.focus();
+    amount.select();
+    amount.scrollIntoView({ block: 'center' });
+  } else $('editor-close').focus({ preventScroll: true });
 }
 
 function requestEditorClose() {
@@ -521,7 +831,7 @@ function requestEditorClose() {
 }
 
 function discardEditorDraft() {
-  editorDrafts.delete(editingDay);
+  forgetDraft(editingDay);
   closeSheet('editor-dialog');
 }
 
@@ -541,12 +851,7 @@ $('discard-changes').addEventListener('click', discardEditorDraft);
     sheet.style.setProperty('--sheet-drag-y', '0px');
   };
   const dismiss = distance => {
-    const values = editorValue();
-    if (editorFingerprint(values) !== editorSnapshot) {
-      editorDrafts.set(editingDay, { cards: values, baseEntries: editorBaseEntries });
-    } else {
-      editorDrafts.delete(editingDay);
-    }
+    rememberDraft();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || !sheet.animate) {
       resetDrag();
       closeSheet('editor-dialog', false);
@@ -790,20 +1095,38 @@ $('confirm-form').addEventListener('submit', event => {
   catch (error) { errorAt('confirm-error', error.message); }
 });
 
+function previousPlan() {
+  try {
+    const backup = JSON.parse(localStorage.getItem(RECOVERY_KEY));
+    return validatePlan(JSON.parse(backup.current));
+  } catch { return null; }
+}
+$('restore-button').addEventListener('click', () => {
+  closeSettings(true);
+  const backup = previousPlan();
+  if (!backup) return toast('No previous plan available');
+  confirmAction('Restore previous plan?', 'Replaces this plan and clears unfinished edits.', 'Restore', () => {
+    const previous = plan;
+    commit(backup);
+    clearDrafts();
+    toast('Plan restored', previous);
+  });
+});
+
 $('reset-button').addEventListener('click', () => {
   closeSettings(true);
   if (!plan) return;
   confirmAction('Reset plan?', 'Clears all items. Choose payday next.', 'Reset plan', () => {
     const previous = clone(plan);
     commit({ version: 2, payDay: plan.payDay, entries: {} }, { recovery: true });
-    editorDrafts.clear();
+    clearDrafts();
     openPayday(previous);
   });
 });
 $('recovery-reset').addEventListener('click', () => confirmAction('New plan?', 'Replaces the current plan. Existing data will be kept as a recovery copy.', 'Continue', () => {
   lastSaved = localStorage.getItem(DATA_KEY);
   commit({ version: 2, payDay: 1, entries: {} }, { recovery: true });
-  editorDrafts.clear();
+  clearDrafts();
   closeSheet('recovery-dialog');
   openSheet('setup-dialog');
 }));
@@ -816,11 +1139,16 @@ for (const dialog of document.querySelectorAll('dialog')) {
     const rect = dialog.getBoundingClientRect();
     if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) return;
     if (dialog.id === 'editor-dialog') requestEditorClose();
-    else if (['confirm-dialog', 'payday-dialog', 'appearance-dialog'].includes(dialog.id)) closeSheet(dialog.id);
+    else if (['confirm-dialog', 'payday-dialog', 'appearance-dialog', 'item-dialog'].includes(dialog.id)) closeSheet(dialog.id);
   });
 }
 
 window.addEventListener('storage', event => {
+  if (event.key?.startsWith('budgetDraftV2:')) {
+    const day = Number(event.key.split(':')[1]);
+    if (!$('editor-dialog').open || day !== editingDay) loadDraft(day);
+    return;
+  }
   if (event.key !== DATA_KEY && event.key !== null) return;
   try {
     const loaded = loadPlan(localStorage);
@@ -832,6 +1160,7 @@ window.addEventListener('storage', event => {
       editorStale = true;
       errorAt('editor-error', 'Plan changed in another Budget window. Draft retained; close and reopen before saving.');
     }
+    if ($('item-dialog').open) closeSheet('item-dialog');
     if ($('confirm-dialog').open) closeSheet('confirm-dialog');
     if ($('payday-dialog').open) {
       resetBeforePayday = null;
@@ -854,11 +1183,101 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// Fit the active dialog into the visible area when a decimal keypad opens.
+if (window.visualViewport) {
+  const viewport = window.visualViewport;
+  let field;
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'keyboard-done';
+  done.textContent = 'Done';
+  function dismissKeypad() {
+    field?.closest('dialog')?.classList.remove('number-entry');
+    done.remove();
+    field = null;
+  }
+  function positionKeypad() {
+    if (!field) return;
+    const dialog = field.closest('dialog');
+    if (!dialog?.open) return dismissKeypad();
+    const keyboard = window.innerHeight - viewport.height > 100 && viewport.scale === 1;
+    dialog.classList.toggle('number-entry', keyboard);
+    if (!keyboard) return done.remove();
+    dialog.style.setProperty('--visible-height', viewport.height + 'px');
+    dialog.style.setProperty('--keyboard-inset', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px');
+    if (!done.isConnected) dialog.append(done);
+    const rect = field.getBoundingClientRect();
+    if (rect.bottom > done.getBoundingClientRect().top || rect.top < viewport.offsetTop) {
+      field.scrollIntoView({ block: 'center' });
+    }
+  }
+  done.addEventListener('pointerdown', event => event.preventDefault());
+  done.addEventListener('click', () => {
+    field?.blur();
+    dismissKeypad();
+  });
+  document.addEventListener('keydown', event => {
+    if (field && event.target === field && event.key === 'Enter') {
+      event.preventDefault();
+      field.blur();
+    }
+  });
+  document.addEventListener('focusin', event => {
+    if (event.target.inputMode !== 'decimal') return;
+    field = event.target;
+    field.enterKeyHint = 'done';
+    positionKeypad();
+  });
+  document.addEventListener('focusout', event => {
+    if (event.target === field && event.relatedTarget !== done) dismissKeypad();
+    if (event.target === done) dismissKeypad();
+  });
+  viewport.addEventListener('resize', positionKeypad);
+  viewport.addEventListener('scroll', positionKeypad);
+}
+
 async function prepareOffline() {
   if (!('serviceWorker' in navigator)) return;
   // Local preview always loads current source; deployed iPhone installs stay offline-capable.
   if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return;
-  try { await navigator.serviceWorker.register('./sw.js'); }
+  try {
+    const workers = navigator.serviceWorker;
+    let controlled = Boolean(workers.controller);
+    let reload = false;
+    let registration;
+    const applyWhenIdle = () => {
+      if (document.hidden || document.querySelector('dialog[open]') || undoPlan || !settingsMenu.hidden) return;
+      if (reload) {
+        reload = false;
+        location.reload();
+      } else registration?.waiting?.postMessage('ACTIVATE');
+    };
+    workers.addEventListener?.('controllerchange', () => {
+      reload = controlled;
+      controlled = true;
+      applyWhenIdle();
+    });
+    registration = await workers.register('./sw.js');
+    function watchInstall() {
+      const worker = registration.installing;
+      worker?.addEventListener('statechange', () => {
+        if (worker.state === 'installed') applyWhenIdle();
+      });
+    }
+    registration.addEventListener('updatefound', watchInstall);
+    watchInstall();
+    applyWhenIdle();
+    const check = () => {
+      if (!document.hidden) registration.update().catch(() => {});
+      applyWhenIdle();
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('online', check);
+    window.setInterval(check, 3600000);
+    for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('close', applyWhenIdle);
+    new MutationObserver(applyWhenIdle).observe($('toast'), { attributes: true, attributeFilter: ['hidden'] });
+    new MutationObserver(applyWhenIdle).observe(settingsMenu, { attributes: true, attributeFilter: ['hidden'] });
+  }
   catch { /* Retry offline installation on the next online launch. */ }
 }
 

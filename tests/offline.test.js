@@ -16,7 +16,7 @@ function worker(scope = 'https://example.test/Budget/') {
   const context = {
     URL, Response,
     self: { registration: { scope }, location: { origin: new URL(scope).origin }, clients: { claim: async () => claimed++ }, skipWaiting: () => skipped++, addEventListener: (name, listener) => { listeners[name] = listener; } },
-    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r29`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
+    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r30`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
     fetch: async () => { fetched++; throw new Error('Offline'); }
   };
   vm.runInNewContext(source, context);
@@ -34,6 +34,18 @@ test('all shell assets cache under the deployment subfolder and exist on disk', 
     await access(new URL(`../${relative}`, import.meta.url));
   }
 });
+test('worker waits for the application to request activation', async () => {
+  const w = worker();
+  let pending;
+  const waitUntil = promise => { pending = promise; };
+  w.listeners.install({ waitUntil });
+  await pending;
+  assert.equal(w.skipped, 0);
+  w.listeners.message({ data: 'ACTIVATE', waitUntil });
+  await pending;
+  assert.equal(w.skipped, 1);
+});
+
 test('activation only deletes obsolete caches belonging to this Budget scope', async () => {
   const w = worker();
   let pending;
