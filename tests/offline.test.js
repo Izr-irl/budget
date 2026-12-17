@@ -16,7 +16,7 @@ function worker(scope = 'https://example.test/Budget/') {
   const context = {
     URL, Response,
     self: { registration: { scope }, location: { origin: new URL(scope).origin }, clients: { claim: async () => claimed++ }, skipWaiting: () => skipped++, addEventListener: (name, listener) => { listeners[name] = listener; } },
-    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r45`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
+    caches: { open: async () => cache, keys: async () => [`budget-v2-${encodeURIComponent(scope)}-old`, `budget-v2-${encodeURIComponent(scope)}-r46`, 'another-app-cache', 'budget-app-cache-v1'], delete: async key => deleted.push(key) },
     fetch: async () => { fetched++; throw new Error('Offline'); }
   };
   vm.runInNewContext(source, context);
