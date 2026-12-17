@@ -10,7 +10,7 @@ const halfVector = [-.314, -.281, .907]; // halfway between light and viewer
 // https://commons.wikimedia.org/wiki/File:Euro_Construction.svg
 // Ten units per division. Both arcs centre on the origin. The inner tips
 // sit at +/-40 degrees; the upper cut follows the crossbars' sloping ends.
-const euro = 'M42.5231 -42.3295 A60 60 0 0 0 -58.0948 -15 H-70.8579 L-75 -5 H-59.7913 A60 60 0 0 0 -59.7913 5 H-70.8579 L-75 15 H-58.0948 A60 60 0 0 0 38.3022 46.1838 V32.1394 A50 50 0 0 1 -47.697 15 H18.7765 L22.9186 5 H-49.7494 A50 50 0 0 1 -49.7494 -5 H27.0607 L31.2029 -15 H-47.697 A50 50 0 0 1 38.3022 -32.1394 Z';
+export const euro = 'M42.5231 -42.3295 A60 60 0 0 0 -58.0948 -15 H-70.8579 L-75 -5 H-59.7913 A60 60 0 0 0 -59.7913 5 H-70.8579 L-75 15 H-58.0948 A60 60 0 0 0 38.3022 46.1838 V32.1394 A50 50 0 0 1 -47.697 15 H18.7765 L22.9186 5 H-49.7494 A50 50 0 0 1 -49.7494 -5 H27.0607 L31.2029 -15 H-47.697 A50 50 0 0 1 38.3022 -32.1394 Z';
 
 // Western coastline in face coordinates. Leave the continental strokes
 // open where the land continues to the east, with islands drawn separately.

@@ -37,6 +37,16 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="theme-preview" viewBox="0 0 80 114">
+      <g transform="translate(40 25) rotate(-12)">
+        <circle r="19" fill="none" stroke="var(--accent)" stroke-width="1.5" opacity=".72"/>
+        <path id="preview-euro" transform="scale(.175)" fill="var(--accent)"/>
+      </g>
+      <path class="preview-row" style="--balance-strength:1" d="M6 59V49Q6 41 14 41H66Q74 41 74 49V59Z"/>
+      <path class="preview-row" style="--balance-strength:.66" d="M6 59h68v18H6Z"/>
+      <path class="preview-row" style="--balance-strength:.33" d="M6 77h68v18H6Z"/>
+      <path class="preview-row" d="M6 95h68v19H6Z"/>
+    </symbol>
   </defs></svg>
   <div class="app-shell">
     <canvas class="overview-coin" id="overview-coin" width="360" height="360" aria-hidden="true"></canvas>
@@ -62,7 +72,7 @@
           <button type="button" id="appearance-button" aria-haspopup="dialog" aria-controls="appearance-dialog"><svg aria-hidden="true"><use href="#i-appearance"/></svg>Appearance</button>
           <button type="button" id="restore-button" hidden>Restore previous plan</button>
           <button type="button" id="reset-button" class="danger-text" aria-haspopup="dialog" aria-controls="confirm-dialog"><svg aria-hidden="true"><use href="#i-trash"/></svg>Reset plan</button>
-          <small id="version">Budget 2.1.4</small>
+          <small id="version">Budget 2.1.5</small>
         </div>
       </div>
     </footer>
@@ -78,13 +88,32 @@
   </dialog>
   <dialog id="appearance-dialog" class="confirmation" aria-labelledby="appearance-title">
     <h2 id="appearance-title">Appearance</h2>
-    <div class="appearance-options" role="group" aria-label="Colour mode"><button type="button" class="appearance-choice" id="appearance-light" aria-pressed="false"><span class="theme-swatch swatch-light" aria-hidden="true"></span>Light</button><button type="button" class="appearance-choice" id="appearance-dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Dark</button><button type="button" class="appearance-choice" id="appearance-system" aria-pressed="false"><span class="theme-swatch swatch-system" aria-hidden="true"></span>System</button></div>
+    <div class="appearance-options" role="group" aria-label="Colour mode">
+      <button type="button" class="appearance-choice" id="appearance-light" aria-pressed="false">
+        <span class="theme-swatch" aria-hidden="true"><svg class="swatch-light"><use href="#theme-preview"/></svg></span>
+        Light
+      </button>
+      <button type="button" class="appearance-choice" id="appearance-dark" aria-pressed="false">
+        <span class="theme-swatch" aria-hidden="true"><svg class="swatch-dark"><use href="#theme-preview"/></svg></span>
+        Dark
+      </button>
+      <button type="button" class="appearance-choice" id="appearance-system" aria-pressed="false">
+        <span class="theme-swatch swatch-system" aria-hidden="true">
+          <svg class="swatch-light"><use href="#theme-preview"/></svg>
+          <svg class="swatch-dark"><use href="#theme-preview"/></svg>
+        </span>
+        System
+      </button>
+    </div>
     <div id="accents" role="group" aria-label="Accent colour"></div>
     <button type="button" class="primary full-width" id="appearance-done">Done</button>
   </dialog>
   <dialog class="confirmation" id="item-dialog" aria-labelledby="item-title">
     <h2 id="item-title"></h2>
-    <div id="item-choices"></div>
+    <div id="item-choices" class="field">
+      <select id="move-items" aria-label="Items to move" hidden></select>
+      <div class="move-grid"></div>
+    </div>
     <button class="secondary full-width" id="item-cancel" type="button">Cancel</button>
   </dialog>
   <dialog id="payday-dialog" class="confirmation" aria-labelledby="payday-title">

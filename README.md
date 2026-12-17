@@ -19,8 +19,9 @@ On an iPhone, open the deployed app in Safari and choose Add to Home Screen. Aft
 - Tap a day to edit its items together. For a single payment, tap its signed amount to edit the amount directly.
 - Names appear in plan order. A count appears when names exceed two lines. Days with both income and outgoings show the two totals separately.
 - The right-hand figure is the running balance. The overview and fixed footer show the surplus or shortfall for the entire plan.
-- Swipe a populated day left for Move and Add. Hold and drag to another day to move an item. On days with multiple items, choose which one to move. The monthly payday stays fixed.
-- Swipe the editor down from the top of its scroll range to keep an unfinished draft locally. Reopen that day to continue. Only Save changes the budget. The keyboard's Done button dismisses the keypad.
+- Hold and drag a day onto another to move all its items. They appear after any items already there. The monthly payday stays fixed.
+- Swipe a populated day left for Move, Add or Clear day. Move lets you choose a single item or the whole day. Undo reverses a move or clear.
+- Swipe the editor down from the top of its scroll range to keep an unfinished draft locally. Reopen that day to continue. Drafts stay separate from the budget until you tap Save. The keyboard's Done button dismisses the keypad.
 - Today jumps to the current date. Settings contains Appearance, Reset and the installed version. Appearance offers five accents and light, dark or system mode. Reduced motion stops the coin and colour animations.
 - The accent fades to neutral as the balance falls. Negative balances use a muted red scale.
 - Setup, Reset and recovery use the same Payday form. Enter the day and pay amount. The income name defaults to Pay. During Reset you can leave both income fields blank to start with an empty plan.

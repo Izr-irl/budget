@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import vm from 'node:vm';
 import * as budget from '../budget.js';
-import { mountCoin, flickVelocity, advanceSpin, cruiseAxis } from '../coin.js';
+import { mountCoin, euro, flickVelocity, advanceSpin, cruiseAxis } from '../coin.js';
 import * as names from '../names.js';
 import { Element, createDocument } from './dom-fixture.js';
 
@@ -18,7 +18,7 @@ function app(initial = original(), raw = false, initialLegacy = null, runtime = 
   const storage = { removeItem: key => values.delete(key), getItem: key => values.get(key) ?? null, setItem: (key,value) => { values.set(key,value); } };
   const document = createDocument(html);
   const window = new Element('window');
-  const context = { mountCoin, ...budget, ...names, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
+  const context = { mountCoin, euro, ...budget, ...names, document, window, localStorage: storage, navigator: {}, crypto: {randomUUID}, Intl, JSON, Date, Blob, URL, setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: callback => callback(), matchMedia: () => ({matches:true}), ...runtime };
   vm.runInNewContext(script, context);
   return {document, storage, window, $:id=>document.getElementById(id), saved:()=>JSON.parse(storage.getItem(budget.DATA_KEY))};
 }
@@ -55,6 +55,51 @@ test('coin drag integrates to the same arbitrary angle at 30, 60 and 120 fps', (
   assert.ok(Math.abs(total - turn(120)) < .01);
 });
 
+test('Clear day in the row actions clears every item, keeps payday and supports Undo', async () => {
+  const plan = original();
+  plan.entries[25].push({ id: 'rail', name: 'Train', cents: -10000 });
+  const a = app(plan);
+  assert.equal(a.$('day-2').querySelector('.row-actions'), null);
+  const actions = a.$('day-25').querySelector('.row-actions');
+  assert.deepEqual(actions.children.map(button => button.textContent), ['Move', 'Add', 'Clear day']);
+  const clear = actions.querySelector('.action-trash');
+  assert.equal(clear.attributes['aria-label'], 'Clear day, 25th');
+  await clear.click();
+  assert.deepEqual(a.saved(), { ...plan, entries: { 1: plan.entries[1] } });
+  assert.equal(a.$('day-25').querySelector('.row-actions'), null);
+  assert.equal(a.$('day-25').querySelector('.day-row').focused, true);
+  assert.equal(a.$('editor-dialog').open, false);
+  assert.equal(a.$('undo-button').hidden, false);
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), plan);
+});
+
+test('row Clear day protects unfinished edits and leaves the plan alone on write failure', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('.day-row').click();
+  a.$('entry-fields').querySelector('.entry-name').value = 'New name';
+  await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
+  await a.$('day-1').querySelector('.action-trash').click();
+  assert.match(a.$('toast-message').textContent, /1st/);
+  assert.deepEqual(a.saved(), original());
+  a.storage.setItem = () => { throw new Error('Storage full'); };
+  await a.$('day-25').querySelector('.action-trash').click();
+  assert.match(a.$('toast-message').textContent, /Storage full/);
+  assert.deepEqual(a.saved(), original());
+  await a.$('day-1').querySelector('.day-row').click();
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, 'New name');
+});
+
+test('opening Add and dismissing a blank field leaves row actions available', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('.action-add').click();
+  assert.equal(a.$('entry-fields').children.length, 2);
+  await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
+  assert.equal(a.storage.getItem('budgetDraftV2:1'), null);
+  await a.$('day-1').querySelector('.action-trash').click();
+  assert.equal(a.saved().entries[1], undefined);
+});
+
 test('moving an item appends to the destination and Undo restores both days', async () => {
   const a = app();
   await a.$('day-1').querySelector('.row-actions').children[0].click();
@@ -65,7 +110,29 @@ test('moving an item appends to the destination and Undo restores both days', as
   assert.deepEqual(a.saved(), original());
 });
 
-test('draft survives relaunch, blocks a conflicting move, and is removed on Save', async () => {
+test('Move merges whole days by default, keeps item order and allows a single item instead', async () => {
+  const plan = original();
+  plan.entries[1].push({ id: 'rail', name: 'Train', cents: -10000 });
+  plan.entries[25].push({ id: 'rent', name: 'Rent', cents: -80000 });
+  const a = app(plan);
+  const openMove = () => a.$('day-1').querySelector('.action-arrow').click();
+  const toPayday = () => a.$('item-choices').querySelector('.move-grid').children[24].click();
+  await openMove();
+  assert.equal(a.$('move-items').value, '');
+  assert.equal(a.$('move-items').children[0].textContent, 'All items (2)');
+  await toPayday();
+  assert.equal(a.$('item-dialog').open, false);
+  assert.deepEqual(a.saved(), { ...plan, entries: { 25: [...plan.entries[25], ...plan.entries[1]] } });
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), plan);
+  await openMove();
+  a.$('move-items').value = 'rail';
+  await toPayday();
+  assert.deepEqual(a.saved().entries[1], [plan.entries[1][0]]);
+  assert.deepEqual(a.saved().entries[25], [...plan.entries[25], plan.entries[1][1]]);
+});
+
+test('a destination draft survives relaunch and includes incoming items without saving draft edits', async () => {
   const first = app();
   await first.$('day-1').querySelector('button').click();
   first.$('entry-fields').querySelector('.entry-name').value = 'New name';
@@ -73,12 +140,50 @@ test('draft survives relaunch, blocks a conflicting move, and is removed on Save
   const a = app(original(), false, null, {localStorage:first.storage});
   await a.$('day-25').querySelector('.row-actions').children[0].click();
   await a.$('item-choices').querySelector('.move-grid').children[0].click();
-  assert.deepEqual(first.saved(), original());
-  await a.$('day-1').querySelector('button').click();
-  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, 'New name');
-  await submit(a.$('editor-form'));
+  assert.deepEqual(first.saved().entries[1], [...original().entries[1], ...original().entries[25]]);
+  const reopened = app(first.saved(), false, null, {localStorage:first.storage});
+  await reopened.$('day-1').querySelector('button').click();
+  assert.deepEqual(reopened.$('entry-fields').querySelectorAll('.entry-name').map(field => field.value), ['New name', 'Salary']);
+  await submit(reopened.$('editor-form'));
   assert.equal(first.saved().entries[1][0].name, 'New name');
+  assert.deepEqual(first.saved().entries[1][1], original().entries[25][0]);
   assert.equal(first.storage.getItem('budgetDraftV2:1'), null);
+});
+
+test('unfinished source edits stay on their day and an undone merge restores the destination draft', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('button').click();
+  a.$('entry-fields').querySelector('.entry-name').value = 'Unsaved name';
+  const dismiss = () => swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
+  await dismiss();
+  const move = async (from, to) => {
+    await a.$('day-' + from).querySelector('.action-arrow').click();
+    await a.$('item-choices').querySelector('.move-grid').children[to - 1].click();
+  };
+  await move(1, 25);
+  assert.deepEqual(a.saved(), original());
+  await move(25, 1);
+  assert.equal(a.saved().entries[1].length, 2);
+  await a.$('day-1').querySelector('.day-row').click();
+  await dismiss();
+  await a.$('undo-button').click();
+  assert.deepEqual(a.saved(), original());
+  await a.$('day-1').querySelector('.day-row').click();
+  assert.deepEqual(a.$('entry-fields').querySelectorAll('.entry-name').map(field => field.value), ['Unsaved name']);
+});
+
+test('Undo protects edits started after a merge', async () => {
+  const a = app();
+  await a.$('day-1').querySelector('.action-arrow').click();
+  await a.$('item-choices').querySelector('.move-grid').children[24].click();
+  await a.$('day-25').querySelector('.day-row').click();
+  a.$('entry-fields').querySelector('.entry-name').value = 'New name';
+  await swipe(a.$('editor-dialog').querySelector('.sheet-header'), 130);
+  await a.$('undo-button').click();
+  assert.match(a.$('toast-message').textContent, /25th/);
+  assert.equal(a.saved().entries[25].length, 2);
+  await a.$('day-25').querySelector('.day-row').click();
+  assert.equal(a.$('entry-fields').querySelector('.entry-name').value, 'New name');
 });
 
 test('a reset backup survives reopening after Undo expires', async () => {
@@ -798,7 +903,7 @@ test('mixed days show both flows and preserve all names and their order', async 
   const a = app(plan);
   const day = a.$('day-1');
   assert.equal(day.querySelector('.day-name').textContent, 'Refund, Mortgage');
-  assert.equal(day.querySelector('.item-count').hidden, true);
+  assert.equal(day.querySelector('.item-count').classList.contains('is-clipped'), false);
   const amounts = day.querySelectorAll('.day-net');
   assert.equal(amounts.length, 2);
   assert.match(amounts[0].textContent, /^\+.*1,000\.25/);

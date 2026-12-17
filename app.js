@@ -1,12 +1,13 @@
 import { DATA_KEY, LEGACY_KEY, RECOVERY_KEY, validatePlan, loadPlan, savePlan, summarize, moneyToCents, ordinal, updateDay } from './budget.js';
 import { NAME_SUGGESTIONS, suggestNames } from './names.js';
-import { mountCoin } from './coin.js';
+import { mountCoin, euro } from './coin.js';
 
 const $ = id => document.getElementById(id);
 
 const coinReduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const coin = $('overview-coin');
 const renderer = mountCoin(coin, coinReduceMotion);
+$('preview-euro').setAttribute('d', euro);
 
 const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
 const money = cents => currency.format(cents / 100);
@@ -40,10 +41,30 @@ function forgetDraft(day) {
 function clearDrafts() {
   for (const day of editorDrafts.keys()) forgetDraft(day);
 }
+function editorCard({ id, name, cents }) {
+  return { id, name, amount: (Math.abs(cents) / 100).toFixed(2), type: cents < 0 ? 'outgoing' : 'income' };
+}
+function draftCards(day, current = plan) {
+  const draft = editorDrafts.get(day);
+  if (!draft) return null;
+  const items = current.entries[day] || [];
+  // Moves append to a day. Keep the saved draft untouched for Undo and only
+  // add the incoming cards if every item the draft was based on is unchanged.
+  let base;
+  try { base = JSON.parse(draft.baseEntries); } catch { return null; }
+  if (!Array.isArray(base) || base.length > items.length ||
+      draft.baseEntries !== JSON.stringify(items.slice(0, base.length))) return null;
+  const saved = items.map(editorCard);
+  const merged = [...draft.cards, ...saved.slice(base.length)];
+  return editorFingerprint(merged) === editorFingerprint(saved) ? null : merged;
+}
 function rememberDraft() {
   if (!editingDay || editorStale || $('editor-dialog')._exitAnimation) return;
   const cards = editorValue();
-  if (editorFingerprint(cards) === editorSnapshot) return forgetDraft(editingDay);
+  const fingerprint = editorFingerprint(cards);
+  if (fingerprint === editorSnapshot) return forgetDraft(editingDay);
+  const previous = draftCards(editingDay);
+  if (previous && fingerprint === editorFingerprint(previous)) return;
   const draft = { cards, baseEntries: editorBaseEntries };
   editorDrafts.set(editingDay, draft);
   try { localStorage.setItem(draftKey(editingDay), JSON.stringify(draft)); }
@@ -219,7 +240,7 @@ function commit(next, { recovery = false } = {}) {
 // Measure after layout so short names never give up space to a count.
 const nameObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
   for (const { target } of entries) {
-    target.nextElementSibling.hidden = target.scrollHeight <= target.clientHeight + 1;
+    target.nextElementSibling.classList.toggle('is-clipped', target.scrollHeight > target.clientHeight + 1);
   }
 });
 
@@ -309,7 +330,6 @@ function render(animate = false) {
       const count = document.createElement('span');
       count.className = 'item-count';
       count.textContent = row.items.length + ' items';
-      count.hidden = true;
       button.querySelector('.day-title').append(count);
       nameObserver?.observe(name);
     }
@@ -370,54 +390,70 @@ document.addEventListener('keydown', event => {
 });
 $('item-cancel').addEventListener('click', () => closeSheet('item-dialog'));
 
-function chooseItem(row, title, action) {
-  if (row.items.length === 1) return action(row.items[0]);
-  $('item-title').textContent = title;
-  $('item-choices').replaceChildren();
-  for (const item of row.items) {
+function checkRow(row) {
+  if (row.items !== plan.entries[row.day]) throw new Error('Plan changed. Try again.');
+  if (draftCards(row.day)) throw new Error('Save or discard edits on the ' + ordinal(row.day) + ' first.');
+}
+
+function moveItems(row, day, itemId = '') {
+  closeActions();
+  try {
+    checkRow(row);
+    const moving = itemId ? row.items.filter(item => item.id === itemId) : row.items;
+    const remaining = itemId ? row.items.filter(item => item.id !== itemId) : [];
+    const previous = plan;
+    const removed = updateDay(plan, row.day, remaining);
+    commit(updateDay(removed, day, moving, true));
+    toast('Moved to ' + ordinal(day), previous);
+  } catch (error) { toast(error.message); }
+}
+
+function chooseDestination(row) {
+  closeActions();
+  const multiple = row.items.length > 1;
+  $('item-title').textContent = multiple ? 'Move from ' + ordinal(row.day) : 'Move ' + row.items[0].name;
+  const select = $('move-items');
+  select.hidden = !multiple;
+  select.replaceChildren();
+  if (multiple) {
+    for (const item of [null, ...row.items]) {
+      const option = document.createElement('option');
+      option.value = item?.id ?? '';
+      option.textContent = item ? item.name + '  ' + signedMoney(item.cents) : 'All items (' + row.items.length + ')';
+      select.append(option);
+    }
+    select.value = '';
+  }
+  const grid = $('item-choices').querySelector('.move-grid');
+  grid.replaceChildren();
+  for (let day = 1; day <= 31; day++) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = item.name + '  ' + signedMoney(item.cents);
+    button.disabled = day === row.day;
+    button.textContent = day;
+    button.setAttribute('aria-label', 'Move to ' + ordinal(day));
     button.addEventListener('click', () => {
       closeSheet('item-dialog');
-      action(item);
+      moveItems(row, day, multiple ? select.value : '');
     });
-    $('item-choices').append(button);
+    grid.append(button);
   }
   openSheet('item-dialog');
 }
 
-function moveItem(row, destination = null) {
+function clearDay(day) {
+  const previous = plan;
+  commit(updateDay(plan, day, []));
+  toast('Day cleared', previous);
+}
+
+function clearFromRow(row) {
   closeActions();
-  chooseItem(row, 'Move item', item => {
-    const move = day => {
-      try {
-        if (row.items !== plan.entries[row.day]) throw new Error('Plan changed. Try again.');
-        if ([row.day, day].some(d => editorDrafts.get(d)?.baseEntries === JSON.stringify(plan.entries[d] || []))) {
-          throw new Error('Save or discard edits on the ' + ordinal(row.day) + ' and ' + ordinal(day) + ' first.');
-        }
-        const previous = plan;
-        const removed = updateDay(plan, row.day, row.items.filter(i => i.id !== item.id));
-        commit(updateDay(removed, day, [item], true));
-        toast('Moved to ' + ordinal(day), previous);
-      } catch (error) { toast(error.message); }
-    };
-    if (destination) return move(destination);
-    $('item-title').textContent = 'Move ' + item.name;
-    $('item-choices').replaceChildren();
-    const grid = document.createElement('div');
-    grid.className = 'move-grid';
-    for (let day = 1; day <= 31; day++) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.disabled = day === row.day;
-      button.textContent = day;
-      button.addEventListener('click', () => { closeSheet('item-dialog'); move(day); });
-      grid.append(button);
-    }
-    $('item-choices').append(grid);
-    openSheet('item-dialog');
-  });
+  try {
+    checkRow(row);
+    clearDay(row.day);
+  } catch (error) { toast(error.message); }
+  $('day-' + row.day)?.querySelector('.day-row').focus({ preventScroll: true });
 }
 
 function bindRow(li, button, row) {
@@ -432,15 +468,21 @@ function bindRow(li, button, row) {
   if (!row.items.length) return;
   const actions = document.createElement('div');
   actions.className = 'row-actions';
-  for (const [label, action] of [['Move', () => moveItem(row)], ['Add', () => {
+  const addItem = () => {
     closeActions();
     openEditor(row.day);
     addField(undefined, true);
-  }]]) {
+  };
+  for (const [label, name, icon, action] of [
+    ['Move', row.items.length > 1 ? 'Move items' : 'Move item', 'arrow', () => chooseDestination(row)],
+    ['Add', 'Add item', 'add', addItem],
+    ['Clear day', 'Clear day', 'trash', () => clearFromRow(row)]
+  ]) {
     const control = document.createElement('button');
     control.type = 'button';
-    control.textContent = label;
-    control.setAttribute('aria-label', label + ' item, ' + ordinal(row.day));
+    control.className = 'action-' + icon;
+    control.innerHTML = `<svg aria-hidden="true"><use href="#i-${icon}"/></svg>${label}`;
+    control.setAttribute('aria-label', name + ', ' + ordinal(row.day));
     control.addEventListener('click', action);
     actions.append(control);
   }
@@ -484,7 +526,7 @@ function bindRow(li, button, row) {
     if (cancel) return;
     if (g.dragging) {
       const target = document.elementFromPoint(g.x, g.y)?.closest('.day-list li');
-      if (target && target !== li) moveItem(row, Number(target.id.slice(4)));
+      if (target && target !== li) moveItems(row, Number(target.id.slice(4)));
     }
     if (g.swiping && g.x - g.startX < -36) {
       revealedRow = li;
@@ -723,7 +765,9 @@ function editorValue() {
 }
 
 function editorFingerprint(cards) {
-  return JSON.stringify(cards.map(({ name, amount, type }) => ({ name, amount, type })));
+  // An untouched Add field is ignored by Save and shouldn't block row actions.
+  return JSON.stringify(cards.filter(card => card.name.trim() || card.amount.trim())
+    .map(({ name, amount, type }) => ({ name, amount, type })));
 }
 
 function updateEditorPreview() {
@@ -749,9 +793,8 @@ function openEditor(day, focusId) {
   editingDay = day;
   const items = plan.entries[day] || [];
   editorBaseEntries = JSON.stringify(items);
-  const draft = editorDrafts.get(editingDay);
-  const restored = draft?.baseEntries === editorBaseEntries ? draft : null;
-  if (!restored && draft) forgetDraft(editingDay);
+  const restored = draftCards(day);
+  if (!restored && editorDrafts.has(day)) forgetDraft(day);
   const row = summarize(plan).rows.find(value => value.day === day);
   editorStartBalance = row.balance - row.net;
   $('editor-dialog')._originDay = day;
@@ -760,13 +803,11 @@ function openEditor(day, focusId) {
   suffix.textContent = ordinal(day).slice(String(day).length);
   $('editor-title').replaceChildren(document.createTextNode(String(day)), suffix);
   $('clear-day').hidden = !items.length;
-  const cards = items.map(({ id, name, cents }) => ({
-    id, name, amount: (Math.abs(cents) / 100).toFixed(2), type: cents < 0 ? 'outgoing' : 'income'
-  }));
+  const cards = items.map(editorCard);
   if (!cards.length) cards.push({ name: '', amount: '', type: 'outgoing' });
   editorSnapshot = editorFingerprint(cards);
   $('entry-fields').replaceChildren();
-  for (const card of restored?.cards ?? cards) addField(card);
+  for (const card of restored ?? cards) addField(card);
   const focused = focusId && [...$('entry-fields').children].find(card => card.dataset.id === focusId);
   errorAt('editor-error');
   $('discard-prompt').hidden = true;
@@ -962,16 +1003,18 @@ $('editor-form').addEventListener('submit', event => {
 $('clear-day').addEventListener('click', () => {
   try {
     if (editorStale) throw new Error('Plan changed in another Budget window. Close and reopen this editor.');
-    const previous = clone(plan);
-    const next = updateDay(plan, editingDay, []);
-    commit(next);
+    clearDay(editingDay);
     discardEditorDraft();
-    toast('Day cleared', previous);
   } catch (error) { errorAt('editor-error', error.message); }
 });
 
 $('undo-button').addEventListener('click', () => {
   if (!undoPlan) return;
+  for (const day of editorDrafts.keys()) {
+    if (draftCards(day) && !draftCards(day, undoPlan)) {
+      return toast('Save or discard edits on the ' + ordinal(day) + ' first.', undoPlan);
+    }
+  }
   try { commit(undoPlan); toast('Change undone'); }
   catch (error) { toast(error.message); }
 });

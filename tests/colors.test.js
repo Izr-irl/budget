@@ -7,8 +7,8 @@ const tokens = selector => {
   const declarations = css.split(`${selector} {`)[1].split('}')[0];
   return Object.fromEntries([...declarations.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value]));
 };
-const light = tokens(':root');
-const dark = { ...light, ...tokens(':root[data-theme="dark"]') };
+const light = { ...tokens(':root'), ...tokens(':root, .swatch-light') };
+const dark = { ...light, ...tokens(':root[data-theme="dark"], .swatch-dark') };
 
 function linearRgb(lightness, chroma, hue) {
   const a = chroma * Math.cos(hue * Math.PI / 180);

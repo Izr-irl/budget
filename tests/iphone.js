@@ -51,7 +51,12 @@ try {
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
     await page.mouse.move(x, y);
+    // Hold :active on a touch viewport before moving far enough to swipe.
+    // Include the separator at the top of the row in the comparison.
+    const rowPixels = () => page.screenshot({clip: rect, animations: 'disabled'});
+    const idle = await rowPixels();
     await page.mouse.down();
+    assert.ok(idle.equals(await rowPixels()), 'Touch-down changed the row or its divider');
     await page.mouse.move(x - 86, y, { steps: 6 });
     await page.mouse.up();
     await tap('#day-26.revealed .row-actions button:first-child');
@@ -84,7 +89,17 @@ try {
     await tap('#settings-button');
     await tap('#appearance-button');
     await fits();
+    const swatches = () => page.locator('.theme-swatch svg').evaluateAll(nodes =>
+      nodes.map(node => getComputedStyle(node).backgroundColor));
+    const [light, dark, systemLight, systemDark] = await swatches();
+    assert.notEqual(light, dark);
+    assert.equal(systemLight, light);
+    assert.equal(systemDark, dark);
+    const preview = page.locator('.appearance-options');
+    const before = await preview.screenshot({ animations: 'disabled' });
     await tap('[aria-label="Violet"]');
+    assert.notEqual((await swatches())[0], light);
+    assert.ok(!before.equals(await preview.screenshot({ animations: 'disabled' })));
     await tap('#appearance-done');
     const startReset = async () => {
       await tap('#settings-button');
@@ -162,6 +177,54 @@ try {
     const count = page.locator('#day-26 .item-count');
     await count.waitFor({state: clipped ? 'visible' : 'hidden'});
     assert.equal(await count.textContent(), '3 items');
+    const swipeLeft = async () => {
+      const box = await page.locator('#day-26').boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 86, y, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForSelector('#day-26.revealed');
+    };
+    await swipeLeft();
+    assert.ok(await count.isVisible());
+    const date = await page.locator('#day-26 .day-date').boundingBox();
+    const actions = await page.locator('#day-26 .row-actions').boundingBox();
+    assert.ok(date.x + date.width < actions.x);
+    await tap('#day-26 .action-trash');
+    assert.equal(await page.locator('#day-26.is-empty').count(), 1);
+    assert.equal(await page.locator('#day-26 .row-actions').count(), 0);
+    await tap('#undo-button');
+    assert.equal(await names.textContent(), 'Netflix, Mortgage, Home insurance and broadband');
+    await swipeLeft();
+    await tap('#day-26 .action-arrow');
+    await fits();
+    await page.selectOption('#move-items', { index: 2 });
+    await tap('.move-grid button:nth-child(25)');
+    assert.equal(await page.textContent('#day-25 .day-name'), 'Pay, Mortgage');
+    assert.equal(await names.textContent(), 'Netflix, Home insurance and broadband');
+    await tap('#undo-button');
+    if (CHROME_PATH && width === 390) {
+      const client = await page.context().newCDPSession(page);
+      const touchRow = async (type, day) => {
+        const box = await page.locator('#day-' + day).boundingBox();
+        await client.send('Input.dispatchTouchEvent', {
+          type, touchPoints: [{ x: 150, y: Math.round(box.y + box.height / 2) }]
+        });
+      };
+      await page.locator('#day-25').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await touchRow('touchStart', 26);
+      await page.waitForSelector('#day-26.moving');
+      await touchRow('touchMove', 25);
+      await page.waitForSelector('#day-25.drop-target');
+      await client.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      assert.equal(await page.textContent('#day-25 .day-name'), 'Pay, Netflix, Mortgage, Home insurance and broadband');
+      assert.equal(await names.textContent(), '');
+      await tap('#undo-button');
+      assert.equal(await page.textContent('#day-25 .day-name'), 'Pay');
+      assert.equal(await names.textContent(), 'Netflix, Mortgage, Home insurance and broadband');
+    }
     await tap('#day-26 .day-net');
     assert.equal(await page.locator('.entry-name:visible').count(), 3);
     assert.equal(await page.locator('.entry-amount:visible').count(), 3);
